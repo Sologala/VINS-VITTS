@@ -1,0 +1,36 @@
+"""Generate the VILTT simulation dataset."""
+import argparse
+import numpy as np
+
+from viltts.config import Config
+from viltts.sim.generate import generate
+from viltts.sim.dataset import Dataset
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="data/viltts.npz")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--duration", type=float, default=None)
+    args = ap.parse_args()
+
+    cfg = Config(seed=args.seed)
+    if args.duration is not None:
+        cfg.traj.duration = args.duration
+
+    ds = generate(cfg, args.out)
+    print(ds.summary())
+
+    # sanity: visibility statistics
+    n_frames = len(ds.frame_t)
+    s_per = len(ds.obs_static_frame) / n_frames
+    t_per = len(ds.obs_target_frame) / n_frames
+    frames_with_target = len(np.unique(ds.obs_target_frame))
+    rep_obs = int(np.sum(ds.obs_target_feat == 0))
+    print(f"\nstatic obs/frame ~ {s_per:.1f}, target obs/frame ~ {t_per:.1f}")
+    print(f"target visible in {frames_with_target}/{n_frames} frames")
+    print(f"representative point observed {rep_obs} times")
+
+
+if __name__ == "__main__":
+    main()
