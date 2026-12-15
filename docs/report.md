@@ -341,6 +341,87 @@ rembg 与 MuJoCo 真值 mask 的 IoU 呈双峰分布：约 58% 的帧 IoU > 0.6�
 
 ---
 
+## 4.7 船只场景（>20 m 远距目标）
+
+为观察更真实的目标模型与远距离（相机–目标相对距离 >20 m）下的效果，新增船只场景
+（`viltts/sim/boat_layout.py`、`viltts/scenes.py::apply_scene(cfg, "boat")`、
+`viltts/frontend/scene.py::build_boat_xml`；`run_sim.py / run_frontend.py --scene boat`）：
+
+* 目标：4 m 长船只模型（凸包船体网格 + 舱室 + 桅杆），漂在水面（波纹纹理）上，
+  绕半径 3 m 圆运动（偏航角速度 0.3 rad/s）；目标特征位于船体/舱室表面，代表点在
+  船艏甲板角。船体盒 4.0×1.5×1.0 m、舱室 1.4×1.0×0.7 m。
+* 相机平台：绕半径 25.5 m、高 8±0.3 m 轨道并始终朝向船中心；相对距离（代表点）
+  21.7–31.1 m、均值 26.8 m（船中心 23.9–29.7 m）。
+* 环境：水面（生成式波纹纹理）、8 个浮标（球体）、4 个礁石（立方体盒）作为
+  静态特征布局（与渲染场景一致）；相机/IMU 噪声与 0.1 m 立体基线不变。
+
+**远距问题与长距目标特征初始化**：0.1 m 基线在 25 m 处的视差仅 ~2.2 px，单帧
+立体三角化深度噪声 σ_z ≈ z²σ_d/(f b) ≈ 15 m；原估计器（3–18 m 场景下调校）用单帧
+立体重叠初始化目标特征，在船只场景直接发散（seed 0：rel 31.4 m、朝向 119.6°；
+仅代表点 rel 0.99 m；仅静态特征 VINS 机器人 0.48 m）。新增 `target_init="multiview"`
+（船只数据集在 meta 中声明）：目标特征累积 ≥8 个观测、≥5 帧后，用克隆位姿 +
+Model 2 反向运动补偿做多视 DLT 三角化（`VILTT._triangulate_target_feature`）再入状态。
+
+| 变体（船只场景，10 seeds） | 相对位置 RMSE | 目标位置 RMSE | 机器人位置 RMSE | 目标朝向 RMSE | 机器人朝向 RMSE |
+|---|---|---|---|---|---|
+| **S**（合成特征，multiview 初始化）| 0.619 ± 0.268 m | 0.476 ± 0.204 m | 0.506 ± 0.400 m | 4.1 ± 1.7° | 1.1 ± 0.5° |
+| **F-seg**（前端 + MuJoCo mask，multiview 初始化）| 3.234 ± 0.153 m | 2.870 ± 0.148 m | 0.676 ± 0.275 m | 97.4 ± 1.8° | 0.9 ± 0.3° |
+
+![Boat Monte-Carlo](../results/figures/boat_mc.png)
+
+![Boat trajectories and errors](../results/figures/boat_traj.png)
+
+![Boat errors](../results/figures/boat_errors.png)
+
+前端视频（F-seg，船只场景）：[`results/video/viltts_boat_Fseg.mp4`](../results/video/viltts_boat_Fseg.mp4)
+
+* **S**：改用多视初始化后跟踪成立（rel 0.62 m，约为短距场景 S 的 5 倍；目标朝向
+  4.1° 仍可用）；误差增大来自 25–30 m 下 1 px 像素噪声的角噪声与窗口内更短的基线。
+* **F-seg**：位置仍可跟踪（rel 3.2 m，机器人 0.68 m，VINS 仍稳），但船只在 640×480
+  画面中仅 ~70 px，KLT 目标特征噪声大（诊断：72.7% 目标轨迹最大重投影误差 >5 px、
+  中位数 7.1 px），目标朝向误差累计到 ~97°，基本失去朝向约束——远距下前端需要
+  更高分辨率/长焦或更大基线。
+
+---
+
+## 4.8 8 字轨迹 + 后方跟随场景
+
+为验证非圆周的一般机动轨迹与"跟踪者位于目标后方跟随"的典型用法，新增 follow8 场景
+预设（`--scene follow8`；`viltts/scenes.py`、`viltts/sim/trajectories.py` 中的
+`target_path="figure8"` / `robot_mode="follow"`）：
+
+* 目标（1 m 盒，贴地平面运动）：Gerono 双纽线 8 字
+  $x=6\sin(\omega t),\ y=5\sin(\omega t)\cos(\omega t)$，$\omega=0.25$ rad/s
+  （周期 25.1 s，30 s 覆盖 1.2 个周期）；偏航跟随航向（航向角速率 ±0.69 rad/s，
+  目标加速度 ≤0.56 m/s²）。
+* 相机平台（UAV）：位于目标航向正后方水平 6 m、高 3.0±0.3 m，相机始终朝向目标
+  中心（相对距离恒定 ~6.9 m；UAV 速度 ≤4.3 m/s、加速度 ≤3.4 m/s²）。
+* 其余（场景、相机、噪声、估计器、前端）不变。
+
+| 变体（follow8，10 seeds） | 相对位置 RMSE | 目标位置 RMSE | UAV 位置 RMSE | 目标朝向 RMSE | UAV 朝向 RMSE |
+|---|---|---|---|---|---|
+| **S** | 0.457 ± 0.345 m | 0.487 ± 0.350 m | 0.239 ± 0.111 m | 10.5 ± 9.6° | 1.18 ± 0.67° |
+| **F-seg** | 0.205 ± 0.024 m | 0.327 ± 0.037 m | 0.295 ± 0.047 m | 47.6 ± 8.1° | 1.20 ± 0.25° |
+
+![Figure-8 trajectories and errors](../results/figures/follow8_traj.png)
+
+![Follow8 Monte-Carlo](../results/figures/follow8_mc.png)
+
+视频：[`results/video/viltts_follow8_sim.mp4`](../results/video/viltts_follow8_sim.mp4)
+（合成场景，俯视面板可见 8 字目标轨迹与后方跟随的 UAV 轨迹）、
+[`results/video/viltts_follow8_Fseg.mp4`](../results/video/viltts_follow8_Fseg.mp4)（前端 F-seg）；
+GIF 预览见 README。
+
+* S 的 seed 间方差大（各 seed rel 0.12–1.07 m），误差尖峰出现在 8 字交叉处
+  （t≈11 s、22.5 s，目标转向最急处）：Model 2 过程噪声仍按原场景调校
+  （$q_v=0.01$、$q_\omega=0.001$），对 ±0.69 rad/s 的偏航机动偏保守，部分 seed 的
+  估计被门控/重锚定扰动；UAV 位置与朝向始终稳定。
+* F-seg 位置优于 S（rel 0.205 vs 0.457 m）：前端数据集只有 IMU 噪声随 seed 变化
+  （观测固定），且跟随视角下盒体在画面中占像素更多、KLT 目标特征较稳；但目标朝向
+  误差仍大（47.6°），与前端的朝向噪声一致。
+
+---
+
 ## 5. 讨论与局限
 
 1. **复现范围裁剪**：只实现了论文的 Model 2（局部常速度），Model 1/3 未实现；
@@ -391,6 +472,24 @@ MUJOCO_GL=egl python run_frontend_video.py --data data/viltts_Frembg.npz --mask 
 ```
 
 （以上步骤的完整脚本见 `run_all.sh`；`run_mc.py --jobs N` 可按 seed 并行。）
+
+额外场景（船只 >20 m 与 8 字跟随）：
+
+```bash
+# boat (>20 m target range)
+python run_sim.py --scene boat --out data/viltts_boat_S.npz
+MUJOCO_GL=egl python run_frontend.py --scene boat --mode seg --out data/viltts_boat_Fseg.npz
+python run_mc.py --data data/viltts_boat_S.npz --seeds 10 --save-curves --out results/mc_boat_S.json --jobs 4
+python run_mc.py --data data/viltts_boat_Fseg.npz --seeds 10 --save-curves --out results/mc_boat_Fseg.json --jobs 4
+python run_boat_viz.py
+
+# figure-8 target + UAV following behind
+python run_sim.py --scene follow8 --out data/viltts_follow8_S.npz
+MUJOCO_GL=egl python run_frontend.py --scene follow8 --mode seg --out data/viltts_follow8_Fseg.npz
+python run_mc.py --data data/viltts_follow8_S.npz --seeds 10 --save-curves --out results/mc_follow8_S.json --jobs 4
+python run_mc.py --data data/viltts_follow8_Fseg.npz --seeds 10 --save-curves --out results/mc_follow8_Fseg.json --jobs 4
+python run_follow8_viz.py
+```
 
 单元测试：
 

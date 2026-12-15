@@ -11,17 +11,23 @@ def main():
                     help="target mask source: seg (MuJoCo ground-truth segmentation) "
                          "or rembg (u2net salient-object segmentation)")
     ap.add_argument("--out", default=None, help="output npz path")
+    ap.add_argument("--scene", choices=["land", "boat", "follow8"], default="land",
+                    help="scene preset: land (box + pillars), boat (boat on water, >20 m range) or follow8 (figure-8 target, UAV following behind)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--duration", type=float, default=None)
     ap.add_argument("--frames", type=int, default=None, help="limit frame count (debug)")
     args = ap.parse_args()
 
+    from viltts.scenes import apply_scene
     cfg = Config(seed=args.seed)
-    cfg.traj.target_mode = "planar"
+    apply_scene(cfg, args.scene)
+    if args.scene == "land":
+        cfg.traj.target_mode = "planar"
     if args.duration is not None:
         cfg.traj.duration = args.duration
 
-    out = args.out or f"data/viltts_F{args.mode}.npz"
+    out = args.out or (f"data/viltts_F{args.mode}.npz" if args.scene == "land"
+                       else f"data/viltts_{args.scene}_F{args.mode}.npz")
     ds = build_frontend_dataset(cfg, out, mask_mode=args.mode, max_frames=args.frames)
 
     print(ds.summary())

@@ -50,6 +50,17 @@ class TrajectoryConfig:
     target_yaw_rate: float = 0.4  # rad/s
     # box center height in planar mode (box rests on the ground)
     target_planar_height: float = 0.5
+    # target path shape: "circle" (default orbit) or "figure8" (Gerono lemniscate:
+    # x = a sin(w t), y = b sin(w t) cos(w t); planar yaw follows the heading)
+    target_path: str = "circle"
+    figure8_a: float = 6.0
+    figure8_b: float = 5.0
+    figure8_rate: float = 0.25  # rad/s (period 2*pi/rate = 25.1 s)
+    # robot (UAV) motion: "orbit" (default) or "follow" (trails behind the
+    # target along its heading, camera still looking at the target center)
+    robot_mode: str = "orbit"
+    follow_distance: float = 6.0  # m behind the target (horizontal)
+    follow_height: float = 3.0  # UAV height above ground (m)
 
 
 @dataclass
@@ -73,6 +84,7 @@ class Config:
     traj: TrajectoryConfig = field(default_factory=TrajectoryConfig)
     feat: FeatureConfig = field(default_factory=FeatureConfig)
     seed: int = 0
+    scene: str = "land"
 
     @property
     def gravity(self) -> np.ndarray:

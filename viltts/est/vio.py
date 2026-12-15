@@ -17,7 +17,7 @@ class VILTT:
     def __init__(self, ds, cfg: Config, model=None, seed=0,
                  window=20, max_track=20, use_target=True, use_static=True,
                  max_target_feats=64, rep_occlusion=None,
-                 use_target_features=True, gate_p=0.95):
+                 use_target_features=True, gate_p=0.95, target_init=None):
         self.ds = ds
         self.cfg = cfg
         self.model = model or Model2()
@@ -41,6 +41,11 @@ class VILTT:
         # synthetic pixel noise added per MC seed; datasets whose noise is real
         # (e.g. the rendered-feature frontend) set pixel_noise_sim = 0
         self.pixel_noise_sim = float(ds.meta.get("pixel_noise_sim", ds.meta["pixel_noise"]))
+        # target-feature initialisation: "stereo" (single-frame stereo pair, fine
+        # at 3-18 m where the 0.1 m baseline gives reliable depth) or
+        # "multiview" (multi-frame DLT over the clone window, motion-compensated
+        # with Model 2 — needed at long range where disparity is ~1-3 px)
+        self.target_init = target_init or ds.meta.get("target_init", "stereo")
 
     # ---- noise synthesis ----
     def _noisy_sensors(self):
@@ -129,6 +134,44 @@ class VILTT:
         X, *_ = np.linalg.lstsq(np.vstack(A), np.concatenate(b), rcond=None)
         return X
 
+    def _triangulate_target_feature(self, s, obs_list):
+        """Multi-view DLT triangulation of a target-attached feature.
+
+        obs_list: [(clone_idx, cam_idx, uv)]. The target pose at each clone time
+        is back-propagated from the current state with Model 2 (constant local
+        velocity) so motion during the accumulation window is compensated.
+        Returns (pf_t, ok) with a cheirality check against the newest clone.
+        """
+        k_now = len(s.clones) - 1
+        t_now = s.clones[k_now][0]
+        fx, fy, cx, cy = self.K[0, 0], self.K[1, 1], self.K[0, 2], self.K[1, 2]
+        A, b = [], []
+        for clone_idx, cam_idx, uv in obs_list:
+            t_j = s.clones[clone_idx][0]
+            q_j, _, p_j, _ = self.model.propagate_nominal(
+                s.q_TG, s.omega_T, s.p_T, s.v_T, -(t_now - t_j))
+            R_GT_j = quat_2_Rot(q_j).T
+            q_IG, p_I = s.clones[clone_idx][1], s.clones[clone_idx][2]
+            extr = self.extL if cam_idx == 0 else self.extR
+            R_CI = quat_2_Rot(extr[0])
+            R_IG = quat_2_Rot(q_IG)
+            R_CG = R_CI @ R_IG
+            p_CG = p_I + R_IG.T @ extr[1]
+            br = np.array([(uv[0] - cx) / fx, (uv[1] - cy) / fy, 1.0])
+            bx = skew(br)
+            A.append(bx @ R_CG @ R_GT_j)
+            b.append(-(bx @ R_CG @ (p_j - p_CG)))
+        pf, *_ = np.linalg.lstsq(np.vstack(A), np.concatenate(b), rcond=None)
+        # cheirality: the feature must be in front of the newest camera
+        X_G = s.p_T + quat_2_Rot(s.q_TG).T @ pf
+        q_IG, p_I = s.clones[k_now][1], s.clones[k_now][2]
+        for extr in (self.extL, self.extR):
+            R_CG = quat_2_Rot(extr[0]) @ quat_2_Rot(q_IG)
+            p_CG = p_I + quat_2_Rot(q_IG).T @ extr[1]
+            if (R_CG @ (X_G - p_CG))[2] <= 0.5:
+                return pf, False
+        return pf, True
+
     # ---- main run ----
     def run(self):
         ds = self.ds
@@ -152,6 +195,8 @@ class VILTT:
         tracks = {}  # feat_id -> list of (clone_idx, cam_idx, uv)
         feat_to_idx = {}  # dataset feat id -> state feature index
         rep_rej = 0  # consecutive rejected rep updates
+        tf_pending = {}  # target feat_id -> obs accumulated for multi-view init
+        tf_last_seen = {}  # target feat_id -> last frame index seen
 
         # records
         rec = {
@@ -181,6 +226,13 @@ class VILTT:
                     tracks[feat] = new_track
                     if not tracks[feat]:
                         del tracks[feat]
+                for feat in list(tf_pending.keys()):
+                    new_pend = [(ci - 1, cam, uv) for (ci, cam, uv) in tf_pending[feat] if ci > 0]
+                    if new_pend:
+                        tf_pending[feat] = new_pend
+                    else:
+                        del tf_pending[feat]
+                        tf_last_seen.pop(feat, None)
 
             # ---- clone ----
             s.add_clone(t_k, s.q_IG.copy(), s.p_I.copy())
@@ -222,19 +274,45 @@ class VILTT:
                             continue
                         feat_obs.setdefault(feat, []).append((clone_k, cam, uv))
 
-                    # add new target features (stereo init)
-                    for feat in feat_obs:
-                        if len(s.target_feats) >= self.max_target_feats:
-                            break
-                        if feat not in feat_to_idx and len(feat_obs[feat]) >= 2:
-                            obs_lr = feat_obs[feat][:2]
-                            if obs_lr[0][1] != obs_lr[1][1]:  # one left one right
-                                uvL = obs_lr[0][2] if obs_lr[0][1] == 0 else obs_lr[1][2]
-                                uvR = obs_lr[1][2] if obs_lr[1][1] == 1 else obs_lr[0][2]
-                                X_G = self._stereo_triangulate(s.p_I, s.q_IG, uvL, uvR)
-                                pf_t = quat_2_Rot(s.q_TG) @ (X_G - s.p_T)
-                                s.add_target_feat(pf_t)
-                                feat_to_idx[feat] = len(s.target_feats) - 1
+                    if self.target_init == "multiview":
+                        # accumulate observations across frames; triangulate once
+                        # enough clone baseline is available (long-range init)
+                        for feat, olist in feat_obs.items():
+                            if feat in feat_to_idx:
+                                continue
+                            tf_pending.setdefault(feat, []).extend(olist)
+                            tf_last_seen[feat] = k
+                        for feat in list(tf_pending.keys()):
+                            if len(s.target_feats) >= self.max_target_feats:
+                                break
+                            pend = tf_pending[feat]
+                            n_clones = len({c for c, _, _ in pend})
+                            lost = (k - tf_last_seen.get(feat, k)) > 3
+                            ready = (len(pend) >= 8 and n_clones >= 5) or (lost and len(pend) >= 4 and n_clones >= 3)
+                            if ready:
+                                pf_t, ok = self._triangulate_target_feature(s, pend)
+                                if ok:
+                                    s.add_target_feat(pf_t)
+                                    feat_to_idx[feat] = len(s.target_feats) - 1
+                                del tf_pending[feat]
+                                tf_last_seen.pop(feat, None)
+                            elif lost or (k - tf_last_seen.get(feat, k)) > 10:
+                                del tf_pending[feat]
+                                tf_last_seen.pop(feat, None)
+                    else:
+                        # add new target features (single-frame stereo init)
+                        for feat in feat_obs:
+                            if len(s.target_feats) >= self.max_target_feats:
+                                break
+                            if feat not in feat_to_idx and len(feat_obs[feat]) >= 2:
+                                obs_lr = feat_obs[feat][:2]
+                                if obs_lr[0][1] != obs_lr[1][1]:  # one left one right
+                                    uvL = obs_lr[0][2] if obs_lr[0][1] == 0 else obs_lr[1][2]
+                                    uvR = obs_lr[1][2] if obs_lr[1][1] == 1 else obs_lr[0][2]
+                                    X_G = self._stereo_triangulate(s.p_I, s.q_IG, uvL, uvR)
+                                    pf_t = quat_2_Rot(s.q_TG) @ (X_G - s.p_T)
+                                    s.add_target_feat(pf_t)
+                                    feat_to_idx[feat] = len(s.target_feats) - 1
 
                 # rep point update (gated; re-anchor after 3 consecutive
                 # HARD rejections — absorbs rep switches / KLT losses).

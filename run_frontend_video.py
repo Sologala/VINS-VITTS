@@ -116,6 +116,8 @@ def main():
 
     cfg = Config()
     ds = Dataset.load(args.data)
+    from viltts.scenes import apply_scene
+    apply_scene(cfg, ds.meta.get("scene", "land"))
     e = np.load(args.est)
     extL, extR = stereo_extrinsics(cfg)
 

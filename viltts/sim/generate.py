@@ -55,10 +55,29 @@ def generate(cfg: Config, out_path: str) -> Dataset:
     w_T_f = _interp(traj["w_T"], t_fine, frame_t)
 
     # ---- features ----
-    static_pos = static_features(cfg, rng)
-    box_feat = target_features_box_frame(cfg, rng)
+    scene = getattr(cfg, "scene", "land")
+    if scene == "boat":
+        from viltts.sim import boat_layout as bl
+
+        static_pos = bl.static_features_boat(cfg, rng)
+        tgt_surf = bl.target_features_boat(cfg, rng)
+        _islet_boxes = bl.islet_boxes()
+
+        def _occluded(origin, X, box_c, q_TG):
+            if bl.boat_occluded(origin, X, box_c, q_TG):
+                return True
+            return any(ray_aabb_occluded(origin, X, c, h) for c, _, h in _islet_boxes)
+    else:
+        static_pos = static_features(cfg, rng)
+        tgt_surf = target_features_box_frame(cfg, rng)
+
+        def _occluded(origin, X, box_c, q_TG):
+            if ray_box_occluded(origin, X, box_c, q_TG):
+                return True
+            return any(ray_aabb_occluded(origin, X, c, h) for c, _, h in _pillar_boxes)
+
     # target feature 0 is the representative point (body-frame origin)
-    target_pos_body = np.vstack([np.zeros(3), box_feat - cfg.feat.rep_point_offset])
+    target_pos_body = np.vstack([np.zeros(3), tgt_surf - cfg.feat.rep_point_offset])
 
     # ---- per-frame observations (clean pixel coords) ----
     n_static = len(static_pos)
@@ -84,9 +103,7 @@ def generate(cfg: Config, out_path: str) -> Dataset:
                 u, v, depth, ok = project_point(X, q_CG, p_CG, K)
                 if not ok:
                     continue
-                if ray_box_occluded(p_CG, X, box_c, q_TG):
-                    continue
-                if any(ray_aabb_occluded(p_CG, X, c, h) for c, _, h in _pillar_boxes):
+                if _occluded(p_CG, X, box_c, q_TG):
                     continue
                 if u < 0 or u >= cfg.cam.width or v < 0 or v >= cfg.cam.height:
                     continue
@@ -98,9 +115,7 @@ def generate(cfg: Config, out_path: str) -> Dataset:
                 u, v, depth, ok = project_point(X, q_CG, p_CG, K)
                 if not ok:
                     continue
-                if ray_box_occluded(p_CG, X, box_c, q_TG):
-                    continue
-                if any(ray_aabb_occluded(p_CG, X, c, h) for c, _, h in _pillar_boxes):
+                if _occluded(p_CG, X, box_c, q_TG):
                     continue
                 if u < 0 or u >= cfg.cam.width or v < 0 or v >= cfg.cam.height:
                     continue
@@ -110,6 +125,8 @@ def generate(cfg: Config, out_path: str) -> Dataset:
     ds = Dataset(
         meta={
             "seed": cfg.seed,
+            "scene": scene,
+            "target_init": "multiview" if scene == "boat" else "stereo",
             "gravity_z": float(cfg.gravity[2]),
             "pixel_noise": float(cfg.cam.pixel_noise),
             "gyro_noise": float(cfg.imu.gyro_noise),

@@ -116,15 +116,155 @@ def build_xml() -> str:
 """
 
 
+def _ensure_boat_assets():
+    """Procedural hull mesh (convex, pointed bow) + water ripple texture."""
+    os.makedirs(TEX_DIR, exist_ok=True)
+    hull_path = os.path.join(TEX_DIR, "boat_hull.obj")
+    if not os.path.exists(hull_path):
+        from scipy.spatial import ConvexHull
+        # top pentagon (deck, z=0.8) + inset bottom pentagon (z=-0.2)
+        top = np.array([[-2.0, -0.75, 0.8], [-2.0, 0.75, 0.8], [-0.5, -0.75, 0.8],
+                        [-0.5, 0.75, 0.8], [2.0, 0.0, 0.8]])
+        bot = top.copy()
+        bot[:, 2] = -0.2
+        bot[:, :2] *= np.array([0.9, 0.73])
+        V = np.vstack([top, bot])
+        hull = ConvexHull(V)
+        lines = [f"v {v[0]:.4f} {v[1]:.4f} {v[2]:.4f}" for v in V]
+        lines += [f"vt {(v[0] + 2.0) / 4.0:.4f} {(v[1] + 0.75) / 1.5:.4f}" for v in V]
+        for s in hull.simplices:
+            lines.append(f"f {s[0] + 1}/{s[0] + 1} {s[1] + 1}/{s[1] + 1} {s[2] + 1}/{s[2] + 1}")
+        with open(hull_path, "w") as f:
+            f.write("\n".join(lines) + "\n")
+    boat_tex = os.path.join(TEX_DIR, "boat_tex.png")
+    if not os.path.exists(boat_tex):
+        from PIL import Image
+        rng = np.random.default_rng(17)
+        n, cell = 6, 42
+        img = np.zeros((n * cell, n * cell), dtype=np.float32)
+        for i in range(n):
+            for j in range(n):
+                g0, g1 = rng.uniform(0.15, 0.4), rng.uniform(0.75, 1.0)
+                a = rng.uniform(0, 2 * np.pi)
+                u = np.linspace(-1, 1, cell)
+                xx, yy = np.meshgrid(u, u)
+                grad = (xx * np.cos(a) + yy * np.sin(a)) / 2.0 + 0.5
+                img[i * cell:(i + 1) * cell, j * cell:(j + 1) * cell] = g0 + (g1 - g0) * grad
+        im = (np.clip(img, 0, 1)[..., None] * np.ones((1, 1, 3)) * 255).astype(np.uint8)
+        Image.fromarray(im).save(boat_tex)
+    water_path = os.path.join(TEX_DIR, "water_tex.png")
+    if not os.path.exists(water_path):
+        from PIL import Image
+        rng = np.random.default_rng(11)
+        n = 256
+        u = np.linspace(0.0, 1.0, n, endpoint=False)
+        xx, yy = np.meshgrid(u, u)
+        # quasi-periodic ripples (integer wave numbers -> tileable) + smooth noise
+        h = (0.55 * np.sin(2 * np.pi * (3 * xx + 0.35 * np.sin(2 * np.pi * 2 * yy)))
+             + 0.45 * np.sin(2 * np.pi * (5 * yy + 0.4 * np.sin(2 * np.pi * 3 * xx))
+                              + 2 * np.pi * xx))
+        noise = rng.standard_normal((n, n))
+        # cheap periodic low-pass: blur via FFT
+        F = np.fft.fft2(noise)
+        ky = np.fft.fftfreq(n)[:, None] * n
+        kx = np.fft.fftfreq(n)[None, :] * n
+        F = F * np.exp(-(kx ** 2 + ky ** 2) / (2 * 6.0 ** 2))
+        noise = np.real(np.fft.ifft2(F))
+        noise = noise / (noise.std() + 1e-9)
+        v = 0.5 + 0.30 * h + 0.22 * noise
+        img = np.zeros((n, n, 3), dtype=np.float32)
+        img[..., 0] = 0.08 + 0.24 * v
+        img[..., 1] = 0.22 + 0.36 * v
+        img[..., 2] = 0.36 + 0.42 * v
+        Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)).save(water_path)
+    return hull_path, water_path, boat_tex
+
+
+def build_boat_xml() -> str:
+    """Boat scene: water plane, buoys + islets as landmarks, a 4 m boat target."""
+    box_tex = _ensure_textures()
+    hull_path, water_path, boat_tex = _ensure_boat_assets()
+    from viltts.sim.boat_layout import BUOYS, ISLETS
+
+    buoys = "\n".join(
+        f'<body name="buoy_{i}" pos="{x:.2f} {y:.2f} 0.15">\n'
+        f'  <geom name="buoy_{i}_geom" type="sphere" size="{r:.2f}" material="buoy_mat"/>\n</body>'
+        for i, (x, y, r) in enumerate(BUOYS)
+    )
+    islets = "\n".join(
+        f'<body name="islet_{i}" pos="{p["pos"][0]:.2f} {p["pos"][1]:.2f} {p["half"][2]:.2f}">\n'
+        f'  <geom name="islet_{i}_geom" type="box" size="{p["half"][0]:.2f} {p["half"][1]:.2f} {p["half"][2]:.2f}" '
+        f'material="islet_mat"/>\n</body>'
+        for i, p in enumerate(ISLETS)
+    )
+    return f"""
+<mujoco model="boat_scene">
+  <visual>
+    <global offwidth="{W}" offheight="{H}" elevation="0" azimuth="0"/>
+  </visual>
+  <asset>
+    <texture name="water_tex" type="2d" file="{water_path}"/>
+    <material name="water_mat" texture="water_tex" texrepeat="6 6" reflectance="0.08"/>
+
+    <texture name="boat_tex" type="2d" file="{boat_tex}"/>
+    <material name="boat_mat" texture="boat_tex" texrepeat="1 1" reflectance="0.05"/>
+
+    <texture name="buoy_tex" type="2d" builtin="checker" width="128" height="128"
+             rgb1="0.90 0.30 0.20" rgb2="0.95 0.95 0.95"/>
+    <material name="buoy_mat" texture="buoy_tex" texrepeat="2 2" reflectance="0.05"/>
+
+    <texture name="islet_tex" type="2d" builtin="checker" width="128" height="128"
+             rgb1="0.50 0.44 0.32" rgb2="0.28 0.33 0.24"/>
+    <material name="islet_mat" texture="islet_tex" texrepeat="2 2" reflectance="0.05"/>
+
+    <mesh name="boat_hull_mesh" file="{hull_path}"/>
+  </asset>
+  <worldbody>
+    <light directional="true" pos="0 0 8" dir="0.3 0.2 -1" diffuse="0.85 0.85 0.85"/>
+    <light directional="true" pos="-6 4 6" dir="0.5 -0.3 -1" diffuse="0.35 0.35 0.35"/>
+    <geom name="water" type="plane" size="80 80 0.1" material="water_mat"/>
+
+    {buoys}
+    {islets}
+
+    <body name="target" mocap="true" pos="0 0 0" quat="1 0 0 0">
+      <geom name="boat_hull" type="mesh" mesh="boat_hull_mesh" material="boat_mat"
+            contype="0" conaffinity="0"/>
+      <geom name="boat_cabin" type="box" pos="-0.30 0 1.05" size="0.70 0.50 0.35"
+            material="boat_mat" contype="0" conaffinity="0"/>
+      <geom name="boat_mast" type="cylinder" pos="-0.30 0 1.90" size="0.035 0.50"
+            material="boat_mat" contype="0" conaffinity="0"/>
+    </body>
+
+    <body name="cambody_L" mocap="true" pos="0 0 4" quat="1 0 0 0">
+      <camera name="camL" fovy="{FOVY:.6f}" resolution="{W} {H}"/>
+    </body>
+    <body name="cambody_R" mocap="true" pos="0 0 4" quat="1 0 0 0">
+      <camera name="camR" fovy="{FOVY:.6f}" resolution="{W} {H}"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+
 class MuJoCoScene:
-    def __init__(self, cfg: Config):
-        self.m = mujoco.MjModel.from_xml_string(build_xml())
+    def __init__(self, cfg: Config, scene: str | None = None):
+        scene = scene or getattr(cfg, "scene", "land")
+        self.scene = scene
+        xml = build_boat_xml() if scene == "boat" else build_xml()
+        self.m = mujoco.MjModel.from_xml_string(xml)
         self.d = mujoco.MjData(self.m)
         self.renderer = mujoco.Renderer(self.m, H, W)
         self.tid = self.m.body("target").mocapid[0]
         self.clid = self.m.body("cambody_L").mocapid[0]
         self.crid = self.m.body("cambody_R").mocapid[0]
-        self._target_geom_id = mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_GEOM, "target_box")
+        if scene == "boat":
+            names = ["boat_hull", "boat_cabin", "boat_mast"]
+        else:
+            names = ["target_box"]
+        self._target_geom_ids = {
+            mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_GEOM, n) for n in names
+        }
 
     def set_poses(self, box_center, q_TG, p_CL, q_CL, p_CR, q_CR):
         d = self.d
@@ -148,11 +288,11 @@ class MuJoCoScene:
         return seg
 
     def target_mask(self, cam="camL"):
-        """Binary mask (H, W) of the target box from the segmentation map."""
+        """Binary mask (H, W) of the target from the segmentation map."""
         seg = self.render_seg(cam)
         # mujoco >=3.15 returns a 2-channel segmap; channel 0 = geom ids
         geom_ids = seg[..., 0] if seg.ndim == 3 else seg
-        return geom_ids == self._target_geom_id
+        return np.isin(geom_ids, list(self._target_geom_ids))
 
     def close(self):
         try:

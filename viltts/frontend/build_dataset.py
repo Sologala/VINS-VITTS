@@ -55,9 +55,13 @@ def build_frontend_dataset(cfg: Config, out_path: str, mask_mode="seg",
     v_I_f = _interp(traj["v_I"], t_fine, frame_t)
     w_T_f = _interp(traj["w_T"], t_fine, frame_t)
 
+    scene_type = getattr(cfg, "scene", "land")
     scene = MuJoCoScene(cfg)
     masker = MujocoSegMasker(scene) if mask_mode == "seg" else RembgMasker()
-    tracker = FeatureTracker(W=cfg.cam.width, H=cfg.cam.height)
+    # boat scene is tracked from >20 m: stereo disparity is ~2-3 px there, so
+    # the default 4 px disparity gate (tuned for 3-18 m) would reject everything
+    min_disp = 1.0 if scene_type == "boat" else 4.0
+    tracker = FeatureTracker(W=cfg.cam.width, H=cfg.cam.height, min_disp=min_disp)
 
     # raw per-frame records: list of (obs_dict, p_CL, q_CL, maskL, maskR)
     raw = []
@@ -127,7 +131,11 @@ def build_frontend_dataset(cfg: Config, out_path: str, mask_mode="seg",
             d_cam = np.array([(u - K[0, 2]) / K[0, 0], (v - K[1, 2]) / K[1, 1], 1.0])
             R_CG = quat_2_Rot(q_CL)
             d_world = R_CG.T @ d_cam
-            t_entry = ray_box_entry(p_CL, d_world, box_center_f[k0], q_TG_f[k0], BOX_HALF)
+            if scene_type == "boat":
+                from viltts.sim.boat_layout import boat_ray_entry
+                t_entry = boat_ray_entry(p_CL, d_world, box_center_f[k0], q_TG_f[k0])
+            else:
+                t_entry = ray_box_entry(p_CL, d_world, box_center_f[k0], q_TG_f[k0], BOX_HALF)
             if t_entry is None or t_entry <= 0:
                 continue
             X_G = p_CL + t_entry * d_world
@@ -193,6 +201,8 @@ def build_frontend_dataset(cfg: Config, out_path: str, mask_mode="seg",
             "imu_rate": float(cfg.imu.rate),
             "cam_rate": float(cfg.cam.rate),
             "mask_mode": mask_mode,
+            "scene": scene_type,
+            "target_init": "multiview" if scene_type == "boat" else "stereo",
             "rep_seg_len": int(seg_len),
             "tracker_stats": {k: int(v) for k, v in tracker.stats.items()},
         },

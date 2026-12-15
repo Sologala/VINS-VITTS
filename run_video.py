@@ -227,9 +227,11 @@ def main():
         if fi == n_frames // 3:
             renderer.update_scene(d, camera="robocam")
             from PIL import Image
-            Image.fromarray(renderer.render()).save("results/figures/camera_view_mujoco.png")
+            stem = os.path.splitext(os.path.basename(args.out))[0]
+            sfx = "" if stem == "viltts_sim" else "_" + stem
+            Image.fromarray(renderer.render()).save(f"results/figures/camera_view_mujoco{sfx}.png")
             # also save the full composed frame as a sample
-            fig.savefig("results/figures/video_sample_frame.png")
+            fig.savefig(f"results/figures/video_sample_frame{sfx}.png")
 
     writer.finish()
     renderer.close()

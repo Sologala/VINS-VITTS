@@ -42,8 +42,10 @@ rep-point-only drifts)
 
 ![ablation](results/figures/ablation.png)
 
-**Simulation video** (MuJoCo 3D scene + top-down trajectories, 30 s, 10 fps):
-[`results/video/viltts_sim.mp4`](results/video/viltts_sim.mp4)
+**Simulation video** (MuJoCo 3D scene + top-down trajectories, 30 s, 10 fps;
+GIF preview below, full-res MP4: [`results/video/viltts_sim.mp4`](results/video/viltts_sim.mp4)):
+
+![simulation video](results/video/viltts_sim.gif)
 
 ![video sample frame](results/figures/video_sample_frame.png)
 
@@ -74,12 +76,69 @@ Three variants are compared (10-seed Monte-Carlo):
 ![rembg IoU](results/figures/rembg_iou.png)
 
 **Frontend videos** (stereo renders with tracked FAST/KLT features, mask
-boundary and representative point, plus trajectory/error panels; 30 s, 10 fps):
+boundary and representative point, plus trajectory/error panels; 30 s, 10 fps;
+GIF previews below, full-res MP4s in [`results/video/`](results/video)):
 
-- [`results/video/viltts_frontend_Fseg.mp4`](results/video/viltts_frontend_Fseg.mp4) — MuJoCo segmentation mask
-- [`results/video/viltts_frontend_Frembg.mp4`](results/video/viltts_frontend_Frembg.mp4) — rembg/u2net mask (with per-frame IoU)
+F-seg (MuJoCo segmentation mask) — [`viltts_frontend_Fseg.mp4`](results/video/viltts_frontend_Fseg.mp4):
+
+![frontend video F-seg](results/video/viltts_frontend_Fseg.gif)
+
+F-rembg (rembg/u2net mask, with per-frame IoU) — [`viltts_frontend_Frembg.mp4`](results/video/viltts_frontend_Frembg.mp4):
+
+![frontend video F-rembg](results/video/viltts_frontend_Frembg.gif)
 
 The gap between S and F-seg isolates the feature-noise cost of a real frontend;
 the gap between F-seg and F-rembg isolates the segmentation-error cost
 (mostly target orientation, 38.4° vs 71.0° in the opposite direction — the
 larger dilated rembg mask keeps more target features, 29.7 vs 25.9 per frame).
+
+## Boat scenario (target at >20 m)
+
+A 4 m boat model (convex hull mesh + cabin + mast) floats on a textured water
+plane with buoys and islets as static landmarks, moving on a 3 m-radius circle;
+the camera platform orbits at 25.5 m radius / 8 m altitude so the camera–target
+range is **21.7–31.1 m** (`--scene boat` in `run_sim.py` / `run_frontend.py`,
+layout in `viltts/sim/boat_layout.py`, rendered scene in `viltts/frontend/scene.py`).
+With the 0.1 m stereo baseline the disparity at 25 m is only ~2.2 px (single-frame
+stereo depth noise σ_z ≈ 15 m), so the boat datasets use multi-view target-feature
+initialisation over the clone window (`target_init="multiview"`).
+
+| variant | rel pos RMSE | target pos | robot pos | target orient | robot orient |
+|---|---|---|---|---|---|
+| S (synthetic) | 0.619 ± 0.268 m | 0.476 ± 0.204 m | 0.506 ± 0.400 m | 4.1 ± 1.7° | 1.1 ± 0.5° |
+| F-seg (frontend) | 3.234 ± 0.153 m | 2.870 ± 0.148 m | 0.676 ± 0.275 m | 97.4 ± 1.8° | 0.9 ± 0.3° |
+
+![boat Monte-Carlo](results/figures/boat_mc.png)
+
+**Boat frontend video** (F-seg; MP4: [`results/video/viltts_boat_Fseg.mp4`](results/video/viltts_boat_Fseg.mp4)):
+
+![boat frontend video](results/video/viltts_boat_Fseg.gif)
+
+Without multi-view initialisation the synthetic boat run diverges (rel 31.4 m,
+120° at seed 0) because of the stereo depth noise; the rendered frontend at 25 m
+degrades much more (boat ≈ 70 px, noisy KLT target tracks, target-orientation drift).
+
+## Figure-8 target + following UAV
+
+A new trajectory preset (`--scene follow8`; `target_path="figure8"`,
+`robot_mode="follow"` in `viltts/config.py`): the box target drives a Gerono
+figure-8 ($x=6\sin\omega t$, $y=5\sin\omega t\cos\omega t$, $\omega=0.25$ rad/s,
+yaw follows the heading, ±0.69 rad/s), and the camera platform (UAV) trails
+6 m behind along the target heading at 3 m altitude, always looking at the
+target (range ≈ 6.9 m).
+
+![follow8 trajectories](results/figures/follow8_traj.png)
+
+| variant | rel pos RMSE | target pos | UAV pos | target orient | UAV orient |
+|---|---|---|---|---|---|
+| S (synthetic) | 0.457 ± 0.345 m | 0.487 ± 0.350 m | 0.239 ± 0.111 m | 10.5 ± 9.6° | 1.2 ± 0.7° |
+| F-seg (frontend) | 0.205 ± 0.024 m | 0.327 ± 0.037 m | 0.295 ± 0.047 m | 47.6 ± 8.1° | 1.2 ± 0.3° |
+
+![follow8 Monte-Carlo](results/figures/follow8_mc.png)
+
+**Follow8 videos**: simulation scene [`viltts_follow8_sim.mp4`](results/video/viltts_follow8_sim.mp4)
+and frontend [`viltts_follow8_Fseg.mp4`](results/video/viltts_follow8_Fseg.mp4):
+
+![follow8 simulation](results/video/viltts_follow8_sim.gif)
+
+![follow8 frontend](results/video/viltts_follow8_Fseg.gif)
