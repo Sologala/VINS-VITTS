@@ -134,6 +134,9 @@ def build_frontend_dataset(cfg: Config, out_path: str, mask_mode="seg",
             if scene_type == "boat":
                 from viltts.sim.boat_layout import boat_ray_entry
                 t_entry = boat_ray_entry(p_CL, d_world, box_center_f[k0], q_TG_f[k0])
+            elif scene_type == "car":
+                from viltts.sim.car_layout import car_ray_entry
+                t_entry = car_ray_entry(p_CL, d_world, box_center_f[k0], q_TG_f[k0])
             else:
                 t_entry = ray_box_entry(p_CL, d_world, box_center_f[k0], q_TG_f[k0], BOX_HALF)
             if t_entry is None or t_entry <= 0:

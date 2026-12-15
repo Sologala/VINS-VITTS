@@ -67,6 +67,17 @@ def generate(cfg: Config, out_path: str) -> Dataset:
             if bl.boat_occluded(origin, X, box_c, q_TG):
                 return True
             return any(ray_aabb_occluded(origin, X, c, h) for c, _, h in _islet_boxes)
+    elif scene == "car":
+        from viltts.sim import car_layout as cl
+
+        static_pos = cl.static_features_car(cfg, rng)
+        tgt_surf = cl.target_features_car(cfg, rng)
+        _car_pillars = cl.pillar_boxes()
+
+        def _occluded(origin, X, box_c, q_TG):
+            if cl.car_occluded(origin, X, box_c, q_TG):
+                return True
+            return any(ray_aabb_occluded(origin, X, c, h) for c, _, h in _car_pillars)
     else:
         static_pos = static_features(cfg, rng)
         tgt_surf = target_features_box_frame(cfg, rng)

@@ -47,21 +47,25 @@ class TrajectorySampler:
         self.cfg = cfg
         self.dt = 0.001  # fine sampling for numeric derivatives
 
-    def _figure8_vel(self, t):
-        """Unnormalised tangent of the Gerono figure-8 at time t."""
+    def _path_tangent(self, t):
+        """Unnormalised horizontal tangent (vx, vy) of the target path."""
         c = self.cfg.traj
-        th = c.figure8_rate * np.asarray(t, dtype=float)
-        return c.figure8_a * np.cos(th), c.figure8_b * np.cos(2.0 * th)
+        path = getattr(c, "target_path", "circle")
+        tt = np.asarray(t, dtype=float)
+        if path == "figure8":
+            th = c.figure8_rate * tt
+            return c.figure8_a * np.cos(th), c.figure8_b * np.cos(2.0 * th)
+        if path == "scurve":
+            th = c.scurve_omega * (tt - c.duration / 2.0)
+            return np.full_like(tt, c.scurve_speed), c.scurve_amp * c.scurve_omega * np.cos(th)
+        ang = c.target_circle_rate * tt
+        return -np.sin(ang), np.cos(ang)
 
     def _robot_pos(self, t: np.ndarray) -> np.ndarray:
         c = self.cfg.traj
         if getattr(c, "robot_mode", "orbit") == "follow":
             tc = self._target_center(t)
-            if getattr(c, "target_path", "circle") == "figure8":
-                vx, vy = self._figure8_vel(t)
-            else:
-                ang = c.target_circle_rate * np.asarray(t, dtype=float)
-                vx, vy = -np.sin(ang), np.cos(ang)
+            vx, vy = self._path_tangent(t)
             vn = np.hypot(vx, vy) + 1e-12
             x = tc[..., 0] - c.follow_distance * vx / vn
             y = tc[..., 1] - c.follow_distance * vy / vn
@@ -74,10 +78,18 @@ class TrajectorySampler:
 
     def _target_center(self, t: np.ndarray) -> np.ndarray:
         c = self.cfg.traj
-        if getattr(c, "target_path", "circle") == "figure8":
+        path = getattr(c, "target_path", "circle")
+        if path == "figure8":
             th = c.figure8_rate * np.asarray(t, dtype=float)
             x = c.figure8_a * np.sin(th)
             y = c.figure8_b * np.sin(th) * np.cos(th)
+            z = np.full_like(x, c.target_planar_height)
+            return np.stack([x, y, z], axis=-1)
+        if path == "scurve":
+            tt = np.asarray(t, dtype=float)
+            th = c.scurve_omega * (tt - c.duration / 2.0)
+            x = c.scurve_speed * (tt - c.duration / 2.0)
+            y = c.scurve_amp * np.sin(th)
             z = np.full_like(x, c.target_planar_height)
             return np.stack([x, y, z], axis=-1)
         x = c.target_circle_radius * np.cos(c.target_circle_rate * t)
@@ -93,9 +105,9 @@ class TrajectorySampler:
         c = self.cfg.traj
         if c.target_mode == "planar":
             # Turtlebot-like: yaw only (fixed height)
-            if getattr(c, "target_path", "circle") == "figure8":
-                # vehicle heading follows the figure-8 tangent
-                vx, vy = self._figure8_vel(t)
+            if getattr(c, "target_path", "circle") in ("figure8", "scurve"):
+                # vehicle heading follows the path tangent
+                vx, vy = self._path_tangent(t)
                 yaw = np.arctan2(vy, vx)
             else:
                 yaw = c.target_yaw_rate * t

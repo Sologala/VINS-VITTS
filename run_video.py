@@ -73,6 +73,33 @@ def build_xml(ds):
             )
     feat_geoms = "\n".join(feat_geoms)
 
+    extra_assets = ""
+    if ds.meta.get("scene", "land") == "car":
+        # downloaded Mazda RX-7 mesh (assets/models/mazda_rx7.obj); the target
+        # body frame is anchored at the representative point
+        from viltts.frontend.scene import _ensure_textures
+        _ensure_textures()
+        rep = ds.rep_point_offset.astype(float)
+        pos = -rep
+        target_gt_geoms = (
+            f'<geom type="mesh" mesh="car_mesh" pos="{pos[0]:.3f} {pos[1]:.3f} {pos[2]:.3f}" '
+            f'material="car_mat" contype="0" conaffinity="0"/>')
+        target_est_geoms = (
+            f'<geom type="mesh" mesh="car_mesh" pos="{pos[0]:.3f} {pos[1]:.3f} {pos[2]:.3f}" '
+            f'material="car_est_mat" contype="0" conaffinity="0"/>')
+        extra_assets = (
+            '<texture name="car_tex" type="2d" file="data/_tex/box_tex.png"/>'
+            '<material name="car_mat" texture="car_tex" texrepeat="1 1" reflectance="0.05"/>'
+            '<material name="car_est_mat" texture="car_tex" texrepeat="1 1" rgba="0.95 0.30 0.10 0.35"/>'
+            '<mesh name="car_mesh" file="assets/models/mazda_rx7.obj"/>')
+    else:
+        target_gt_geoms = (
+            f'<geom name="box_gt" type="box" pos="{-model_half:.3f} {-model_half:.3f} {-model_half:.3f}" '
+            f'size="0.5 0.5 0.5" rgba="0.10 0.45 0.85 0.95" contype="0" conaffinity="0"/>')
+        target_est_geoms = (
+            f'<geom name="box_est" type="box" pos="{-model_half:.3f} {-model_half:.3f} {-model_half:.3f}" '
+            f'size="0.55 0.55 0.55" rgba="0.90 0.25 0.10 0.28" contype="0" conaffinity="0"/>')
+
     xml = f"""
 <mujoco model="viltts_scene">
   <compiler angle="degree"/>
@@ -85,19 +112,18 @@ def build_xml(ds):
     <texture name="grid" type="2d" builtin="checker" width="512" height="512"
              rgb1="0.82 0.82 0.82" rgb2="0.67 0.67 0.67"/>
     <material name="gridmat" texture="grid" texrepeat="12 12" reflectance="0.05"/>
+    {extra_assets}
   </asset>
   <worldbody>
     <light directional="true" pos="0 0 8" dir="0.3 0.2 -1" diffuse="0.9 0.9 0.9"/>
     <geom name="floor" type="plane" size="30 30 0.1" material="gridmat" contype="0" conaffinity="0"/>
     {static_geoms}
     <body name="target" mocap="true" pos="0 0 1.5" quat="1 0 0 0">
-      <geom name="box_gt" type="box" pos="{-model_half:.3f} {-model_half:.3f} {-model_half:.3f}"
-            size="0.5 0.5 0.5" rgba="0.10 0.45 0.85 0.95" contype="0" conaffinity="0"/>
+      {target_gt_geoms}
       {feat_geoms}
     </body>
     <body name="target_est" mocap="true" pos="0 0 1.5" quat="1 0 0 0">
-      <geom name="box_est" type="box" pos="{-model_half:.3f} {-model_half:.3f} {-model_half:.3f}"
-            size="0.55 0.55 0.55" rgba="0.90 0.25 0.10 0.28" contype="0" conaffinity="0"/>
+      {target_est_geoms}
     </body>
     <body name="robot" mocap="true" pos="0 0 4" quat="1 0 0 0">
       <geom name="robot_gt" type="sphere" size="0.16" rgba="0.0 0.62 0.45 1"

@@ -184,6 +184,7 @@ def build_boat_xml() -> str:
     """Boat scene: water plane, buoys + islets as landmarks, a 4 m boat target."""
     box_tex = _ensure_textures()
     hull_path, water_path, boat_tex = _ensure_boat_assets()
+    ship_path = os.path.join("assets", "models", "sail_ship.obj")
     from viltts.sim.boat_layout import BUOYS, ISLETS
 
     buoys = "\n".join(
@@ -217,7 +218,7 @@ def build_boat_xml() -> str:
              rgb1="0.50 0.44 0.32" rgb2="0.28 0.33 0.24"/>
     <material name="islet_mat" texture="islet_tex" texrepeat="2 2" reflectance="0.05"/>
 
-    <mesh name="boat_hull_mesh" file="{hull_path}"/>
+    <mesh name="boat_hull_mesh" file="{ship_path}"/>
   </asset>
   <worldbody>
     <light directional="true" pos="0 0 8" dir="0.3 0.2 -1" diffuse="0.85 0.85 0.85"/>
@@ -228,12 +229,74 @@ def build_boat_xml() -> str:
     {islets}
 
     <body name="target" mocap="true" pos="0 0 0" quat="1 0 0 0">
+      <!-- Quaternius "Sail Ship" (CC0, poly.pizza): 4.5 m long, waterline at z=0 -->
       <geom name="boat_hull" type="mesh" mesh="boat_hull_mesh" material="boat_mat"
             contype="0" conaffinity="0"/>
-      <geom name="boat_cabin" type="box" pos="-0.30 0 1.05" size="0.70 0.50 0.35"
-            material="boat_mat" contype="0" conaffinity="0"/>
-      <geom name="boat_mast" type="cylinder" pos="-0.30 0 1.90" size="0.035 0.50"
-            material="boat_mat" contype="0" conaffinity="0"/>
+    </body>
+
+    <body name="cambody_L" mocap="true" pos="0 0 4" quat="1 0 0 0">
+      <camera name="camL" fovy="{FOVY:.6f}" resolution="{W} {H}"/>
+    </body>
+    <body name="cambody_R" mocap="true" pos="0 0 4" quat="1 0 0 0">
+      <camera name="camR" fovy="{FOVY:.6f}" resolution="{W} {H}"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+
+def build_car_xml() -> str:
+    """Car scene: checker ground + roadside pillars + a 4.4 m car target
+    (body + cabin boxes, 4 wheel cylinders); target center at z = 0.75."""
+    box_tex = _ensure_textures()
+    from viltts.sim.car_layout import CAR_PILLARS
+
+    pillars = "\n".join(
+        f'<body name="pillar_{i}" pos="{p["pos"][0]} {p["pos"][1]} {p["half"][2]}">\n'
+        f'  <geom name="pillar_{i}_geom" type="box" size="{p["half"][0]} {p["half"][1]} {p["half"][2]}" '
+        f'material="pillar_mat"/>\n</body>'
+        for i, p in enumerate(CAR_PILLARS)
+    )
+    wheels = "\n".join(
+        f'      <geom name="car_wheel_{i}" type="cylinder" pos="{wx:.2f} {wy:.2f} -0.42" '
+        f'size="0.33 0.12" quat="0.70710678 0.70710678 0 0" material="wheel_mat" '
+        f'contype="0" conaffinity="0"/>'
+        for i, (wx, wy) in enumerate([(1.35, 0.84), (1.35, -0.84), (-1.35, 0.84), (-1.35, -0.84)])
+    )
+    return f"""
+<mujoco model="car_scene">
+  <visual>
+    <global offwidth="{W}" offheight="{H}" elevation="0" azimuth="0"/>
+  </visual>
+  <asset>
+    <texture name="ground_tex" type="2d" builtin="checker" width="256" height="256"
+             rgb1="0.72 0.72 0.72" rgb2="0.42 0.42 0.42"/>
+    <material name="ground_mat" texture="ground_tex" texrepeat="15 15" reflectance="0.02"/>
+
+    <texture name="car_tex" type="2d" file="{box_tex}"/>
+    <material name="car_mat" texture="car_tex" texrepeat="1 1" reflectance="0.05"/>
+
+    <mesh name="car_mesh" file="assets/models/mazda_rx7.obj"/>
+
+    <texture name="pillar_tex" type="2d" builtin="checker" width="128" height="128"
+             rgb1="0.60 0.60 0.88" rgb2="0.22 0.22 0.48"/>
+    <material name="pillar_mat" texture="pillar_tex" texrepeat="2 3" reflectance="0.05"/>
+
+    <texture name="wheel_tex" type="2d" builtin="checker" width="64" height="64"
+             rgb1="0.25 0.25 0.25" rgb2="0.08 0.08 0.08"/>
+    <material name="wheel_mat" texture="wheel_tex" texrepeat="2 2" reflectance="0.05"/>
+  </asset>
+  <worldbody>
+    <light directional="true" pos="0 0 8" dir="0.3 0.2 -1" diffuse="0.85 0.85 0.85"/>
+    <light directional="true" pos="-6 4 6" dir="0.5 -0.3 -1" diffuse="0.35 0.35 0.35"/>
+    <geom name="floor" type="plane" size="40 40 0.1" material="ground_mat"/>
+
+    {pillars}
+
+    <body name="target" mocap="true" pos="0 0 0.75" quat="1 0 0 0">
+      <!-- IvOfficial "Mazda RX-7" (CC-BY, poly.pizza): 4.3 m long, wheels at z=0 -->
+      <geom name="car_body" type="mesh" mesh="car_mesh" pos="0 0 -0.75" material="car_mat"
+            contype="0" conaffinity="0"/>
     </body>
 
     <body name="cambody_L" mocap="true" pos="0 0 4" quat="1 0 0 0">
@@ -251,7 +314,12 @@ class MuJoCoScene:
     def __init__(self, cfg: Config, scene: str | None = None):
         scene = scene or getattr(cfg, "scene", "land")
         self.scene = scene
-        xml = build_boat_xml() if scene == "boat" else build_xml()
+        if scene == "boat":
+            xml = build_boat_xml()
+        elif scene == "car":
+            xml = build_car_xml()
+        else:
+            xml = build_xml()
         self.m = mujoco.MjModel.from_xml_string(xml)
         self.d = mujoco.MjData(self.m)
         self.renderer = mujoco.Renderer(self.m, H, W)
@@ -259,7 +327,9 @@ class MuJoCoScene:
         self.clid = self.m.body("cambody_L").mocapid[0]
         self.crid = self.m.body("cambody_R").mocapid[0]
         if scene == "boat":
-            names = ["boat_hull", "boat_cabin", "boat_mast"]
+            names = ["boat_hull"]
+        elif scene == "car":
+            names = ["car_body"]
         else:
             names = ["target_box"]
         self._target_geom_ids = {

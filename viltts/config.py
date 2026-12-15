@@ -56,6 +56,10 @@ class TrajectoryConfig:
     figure8_a: float = 6.0
     figure8_b: float = 5.0
     figure8_rate: float = 0.25  # rad/s (period 2*pi/rate = 25.1 s)
+    # S-shaped path ("scurve"): x = v (t - T/2), y = A sin(w (t - T/2))
+    scurve_speed: float = 1.2  # along-track speed (m/s)
+    scurve_amp: float = 5.5  # lateral amplitude (m)
+    scurve_omega: float = 0.20943951  # 2*pi/30 s -> one full S over 30 s
     # robot (UAV) motion: "orbit" (default) or "follow" (trails behind the
     # target along its heading, camera still looking at the target center)
     robot_mode: str = "orbit"

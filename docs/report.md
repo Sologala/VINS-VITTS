@@ -347,9 +347,11 @@ rembg 与 MuJoCo 真值 mask 的 IoU 呈双峰分布：约 58% 的帧 IoU > 0.6�
 （`viltts/sim/boat_layout.py`、`viltts/scenes.py::apply_scene(cfg, "boat")`、
 `viltts/frontend/scene.py::build_boat_xml`；`run_sim.py / run_frontend.py --scene boat`）：
 
-* 目标：4 m 长船只模型（凸包船体网格 + 舱室 + 桅杆），漂在水面（波纹纹理）上，
-  绕半径 3 m 圆运动（偏航角速度 0.3 rad/s）；目标特征位于船体/舱室表面，代表点在
-  船艏甲板角。船体盒 4.0×1.5×1.0 m、舱室 1.4×1.0×0.7 m。
+* 目标：4.5 m 长帆船模型（Quaternius "Sail Ship"，CC0，来自 poly.pizza；
+  `assets/models/sail_ship.obj`，见 `assets/models/README.md`），漂在水面（波纹
+  纹理）上，绕半径 3 m 圆运动（偏航角速度 0.3 rad/s）。合成特征 S 管线仍用
+  近似盒模型采样目标特征（船体盒 4.0×1.5×1.0 m + 舱室盒 1.4×1.0×0.7 m，代表点在
+  船艏甲板角），渲染前端使用下载的模型网格（盒投影 UV + 程序梯度纹理）。
 * 相机平台：绕半径 25.5 m、高 8±0.3 m 轨道并始终朝向船中心；相对距离（代表点）
   21.7–31.1 m、均值 26.8 m（船中心 23.9–29.7 m）。
 * 环境：水面（生成式波纹纹理）、8 个浮标（球体）、4 个礁石（立方体盒）作为
@@ -365,7 +367,7 @@ Model 2 反向运动补偿做多视 DLT 三角化（`VILTT._triangulate_target_f
 | 变体（船只场景，10 seeds） | 相对位置 RMSE | 目标位置 RMSE | 机器人位置 RMSE | 目标朝向 RMSE | 机器人朝向 RMSE |
 |---|---|---|---|---|---|
 | **S**（合成特征，multiview 初始化）| 0.619 ± 0.268 m | 0.476 ± 0.204 m | 0.506 ± 0.400 m | 4.1 ± 1.7° | 1.1 ± 0.5° |
-| **F-seg**（前端 + MuJoCo mask，multiview 初始化）| 3.234 ± 0.153 m | 2.870 ± 0.148 m | 0.676 ± 0.275 m | 97.4 ± 1.8° | 0.9 ± 0.3° |
+| **F-seg**（前端 + MuJoCo mask，multiview 初始化）| 1.505 ± 0.567 m | 1.227 ± 0.390 m | 1.973 ± 0.228 m | 98.4 ± 2.7° | 1.2 ± 0.3° |
 
 ![Boat Monte-Carlo](../results/figures/boat_mc.png)
 
@@ -377,10 +379,10 @@ Model 2 反向运动补偿做多视 DLT 三角化（`VILTT._triangulate_target_f
 
 * **S**：改用多视初始化后跟踪成立（rel 0.62 m，约为短距场景 S 的 5 倍；目标朝向
   4.1° 仍可用）；误差增大来自 25–30 m 下 1 px 像素噪声的角噪声与窗口内更短的基线。
-* **F-seg**：位置仍可跟踪（rel 3.2 m，机器人 0.68 m，VINS 仍稳），但船只在 640×480
-  画面中仅 ~70 px，KLT 目标特征噪声大（诊断：72.7% 目标轨迹最大重投影误差 >5 px、
-  中位数 7.1 px），目标朝向误差累计到 ~97°，基本失去朝向约束——远距下前端需要
-  更高分辨率/长焦或更大基线。
+* **F-seg**（模型网格版，见上）：位置可跟踪（rel 1.50 m），但机器人与目标位置
+  （~2.0 / 1.2 m）误差较大：船只在 640×480 画面中仅 ~60 px，KLT 目标特征噪声大
+  （诊断：78.9% 目标轨迹最大重投影误差 >5 px、中位数 4.7 px），目标朝向误差累计到
+  ~98°，基本失去朝向约束——远距下前端需要更高分辨率/长焦或更大基线。
 
 ---
 
@@ -452,6 +454,46 @@ VILTT 的估计器本质是 MSCKF（多状态约束卡尔曼滤波），单目�
   重锚定同样依赖多帧三角化，误差时有累积。低纹理/小目标场景下立体基线对
   前端更关键。
 
+单目渲染视频（仅左目）：[`results/video/viltts_S_mono.mp4`](../results/video/viltts_S_mono.mp4)
+（合成特征 S）、[`results/video/viltts_Fseg_mono.mp4`](../results/video/viltts_Fseg_mono.mp4)（单目前端 F-seg）。
+
+---
+
+## 4.10 汽车 S 轨迹 + 后方跟随场景（外部三维模型）
+
+为验证更一般的机动轨迹与真实感目标外形，新增 car 场景预设（`--scene car`；
+`viltts/scenes.py`、`viltts/sim/car_layout.py`、`viltts/frontend/scene.py::build_car_xml`）：
+
+* 目标：外部开源 3D 模型 "Mazda RX-7"（IvOfficial，CC-BY 4.0，来自 poly.pizza；
+  `assets/models/mazda_rx7.obj`，4.3 m 长，见 `assets/models/README.md`）。渲染
+  前端使用模型网格（盒投影 UV + 程序梯度纹理，以保证 FAST/KLT 有可跟踪角点）；
+  合成特征 S 管线仍用近似盒模型（车身盒 4.4×1.8×0.7 m + 车厢盒 2.0×1.56×0.6 m）
+  采样特征与遮挡。
+* 大 S 轨迹（Gerono 型）：$x=1.2(t-15)$、$y=5.5\sin(0.2094(t-15))$，跨度 36 m、
+  横向 ±5.5 m，30 s 走完一个完整 S；偏航跟随航向（±0.20 rad/s，速度 1.5–1.7 m/s，
+  加速度 ≤0.26 m/s²）。
+* 相机平台（UAV）：位于车航向正后方 6 m、高 3.0±0.3 m，始终朝向车中心（到代表点
+  相对距离恒定 ~8.5 m）；路侧 6 根纹理立柱（|y|≥10 m）+ 地面网格作为静态特征。
+* 其余（相机、噪声、估计器）不变。
+
+| 变体（car，10 seeds） | 相对位置 RMSE | 目标位置 RMSE | UAV 位置 RMSE | 目标朝向 RMSE | UAV 朝向 RMSE |
+|---|---|---|---|---|---|
+| **S**（合成特征）| 0.066 ± 0.022 m | 0.285 ± 0.158 m | 0.275 ± 0.150 m | 2.8 ± 1.4° | 1.05 ± 0.47° |
+| **F-seg**（前端，模型网格）| 0.164 ± 0.031 m | 0.428 ± 0.136 m | 0.433 ± 0.168 m | 22.7 ± 3.9° | 1.15 ± 0.46° |
+
+![Car trajectories](../results/figures/car_traj.png)
+
+![Car Monte-Carlo](../results/figures/car_mc.png)
+
+视频：[`results/video/viltts_car_sim.mp4`](../results/video/viltts_car_sim.mp4)（仿真场景，
+模型网格）、[`results/video/viltts_car_Fseg.mp4`](../results/video/viltts_car_Fseg.mp4)（前端 F-seg）。
+
+* 两个管线都能稳定跟踪大 S 轨迹上的汽车：S 的 rel 0.066 m（与环线原场景 0.115 m
+  同量级甚至更好），前端 F-seg 的 rel 0.164 m（跟随视角下车在画面中占 ~200 px，
+  KLT 目标特征多、诊断中位误差 1.5 px，是前端场景里最好的）。
+* 前端的目标朝向误差 22.7° 仍明显大于 S（2.8°）：模型表面的纹理特征点几何分布
+  与盒模型不同，朝向仍主要受前端特征噪声限制。
+
 ---
 
 ## 5. 讨论与局限
@@ -521,6 +563,18 @@ MUJOCO_GL=egl python run_frontend.py --scene follow8 --mode seg --out data/viltt
 python run_mc.py --data data/viltts_follow8_S.npz --seeds 10 --save-curves --out results/mc_follow8_S.json --jobs 4
 python run_mc.py --data data/viltts_follow8_Fseg.npz --seeds 10 --save-curves --out results/mc_follow8_Fseg.json --jobs 4
 python run_follow8_viz.py
+
+# car on an S-curve (downloaded Mazda RX-7 model for the rendered frontend)
+python run_sim.py --scene car --out data/viltts_car_S.npz
+MUJOCO_GL=egl python run_frontend.py --scene car --mode seg --out data/viltts_car_Fseg.npz
+python run_mc.py --data data/viltts_car_S.npz --seeds 10 --save-curves --out results/mc_car_S.json --jobs 4
+python run_mc.py --data data/viltts_car_Fseg.npz --seeds 10 --save-curves --out results/mc_car_Fseg.json --jobs 4
+python run_car_viz.py
+
+# monocular (left camera only) datasets
+python tools/make_mono_dataset.py data/viltts_S.npz data/viltts_S_mono.npz
+MUJOCO_GL=egl python run_frontend.py --mono --mode seg --out data/viltts_Fseg_mono.npz
+python tools/mono_viz.py
 ```
 
 单元测试：

@@ -94,19 +94,22 @@ larger dilated rembg mask keeps more target features, 29.7 vs 25.9 per frame).
 
 ## Boat scenario (target at >20 m)
 
-A 4 m boat model (convex hull mesh + cabin + mast) floats on a textured water
-plane with buoys and islets as static landmarks, moving on a 3 m-radius circle;
+A 4.5 m sail-ship model (Quaternius "Sail Ship", CC0, via poly.pizza —
+`assets/models/sail_ship.obj`) floats on a textured water plane with buoys and
+islets as static landmarks, moving on a 3 m-radius circle;
 the camera platform orbits at 25.5 m radius / 8 m altitude so the camera–target
 range is **21.7–31.1 m** (`--scene boat` in `run_sim.py` / `run_frontend.py`,
 layout in `viltts/sim/boat_layout.py`, rendered scene in `viltts/frontend/scene.py`).
 With the 0.1 m stereo baseline the disparity at 25 m is only ~2.2 px (single-frame
 stereo depth noise σ_z ≈ 15 m), so the boat datasets use multi-view target-feature
-initialisation over the clone window (`target_init="multiview"`).
+initialisation over the clone window (`target_init="multiview"`). (The synthetic
+S pipeline keeps a 4 m box approximation for feature sampling; only the rendered
+frontend uses the downloaded mesh.)
 
 | variant | rel pos RMSE | target pos | robot pos | target orient | robot orient |
 |---|---|---|---|---|---|
 | S (synthetic) | 0.619 ± 0.268 m | 0.476 ± 0.204 m | 0.506 ± 0.400 m | 4.1 ± 1.7° | 1.1 ± 0.5° |
-| F-seg (frontend) | 3.234 ± 0.153 m | 2.870 ± 0.148 m | 0.676 ± 0.275 m | 97.4 ± 1.8° | 0.9 ± 0.3° |
+| F-seg (frontend) | 1.505 ± 0.567 m | 1.227 ± 0.390 m | 1.973 ± 0.228 m | 98.4 ± 2.7° | 1.2 ± 0.3° |
 
 ![boat Monte-Carlo](results/figures/boat_mc.png)
 
@@ -159,3 +162,38 @@ multi-frame rep re-anchoring). 10-seed Monte-Carlo on the land scene:
 | Mono F-seg | 5.122 ± 1.177 m | 2.209 ± 0.301 m | 0.553 ± 0.134 m | 60.2 ± 17.6° | 1.6 ± 0.4° |
 
 ![stereo vs mono](results/figures/mono_compare.png)
+
+**Monocular videos** (left camera only; MP4s in [`results/video/`](results/video)):
+synthetic S [`viltts_S_mono.mp4`](results/video/viltts_S_mono.mp4) and frontend
+[`viltts_Fseg_mono.mp4`](results/video/viltts_Fseg_mono.mp4):
+
+![mono S video](results/video/viltts_S_mono.gif)
+
+![mono F-seg video](results/video/viltts_Fseg_mono.gif)
+
+## Car on an S-curve (following UAV, external 3D model)
+
+The `--scene car` preset drives a downloaded open 3D model — IvOfficial's
+"Mazda RX-7" (CC-BY 4.0 via poly.pizza, 4.3 m, `assets/models/mazda_rx7.obj`) —
+along a large S curve ($x=1.2(t-15)$, $y=5.5\sin(0.2094(t-15))$: 36 m long,
+±5.5 m lateral, one full S in 30 s, heading-following), while the camera
+platform follows 6 m behind at 3 m altitude (range ≈ 8.5 m). The rendered
+frontend uses the model mesh (box-projected UVs + procedural gradient
+texture); the synthetic S pipeline keeps a box approximation for features.
+Model sources/licenses: [`assets/models/README.md`](assets/models/README.md).
+
+| variant | rel pos RMSE | target pos | UAV pos | target orient | UAV orient |
+|---|---|---|---|---|---|
+| S (synthetic) | 0.066 ± 0.022 m | 0.285 ± 0.158 m | 0.275 ± 0.150 m | 2.8 ± 1.4° | 1.05 ± 0.47° |
+| F-seg (frontend + model) | 0.164 ± 0.031 m | 0.428 ± 0.136 m | 0.433 ± 0.168 m | 22.7 ± 3.9° | 1.15 ± 0.46° |
+
+![car trajectories](results/figures/car_traj.png)
+
+![car Monte-Carlo](results/figures/car_mc.png)
+
+**Car videos**: simulation [`viltts_car_sim.mp4`](results/video/viltts_car_sim.mp4)
+and frontend [`viltts_car_Fseg.mp4`](results/video/viltts_car_Fseg.mp4):
+
+![car simulation video](results/video/viltts_car_sim.gif)
+
+![car frontend video](results/video/viltts_car_Fseg.gif)

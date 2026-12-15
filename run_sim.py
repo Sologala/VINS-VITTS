@@ -12,8 +12,8 @@ def main():
     ap.add_argument("--out", default=None, help="output npz path (default: data/viltts_<mode>.npz)")
     ap.add_argument("--mode", choices=["3d", "planar"], default="3d",
                     help="target motion mode: 3d (UAV-like) or planar (Turtlebot-like)")
-    ap.add_argument("--scene", choices=["land", "boat", "follow8"], default="land",
-                    help="scene preset: land (box + pillars), boat (boat on water, >20 m range) or follow8 (figure-8 target, UAV following behind)")
+    ap.add_argument("--scene", choices=["land", "boat", "follow8", "car"], default="land",
+                    help="scene preset: land (box + pillars), boat (boat on water, >20 m range) follow8 (figure-8 target, UAV following behind) or car (car on an S-curve, UAV following)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--duration", type=float, default=None)
     args = ap.parse_args()

@@ -112,10 +112,12 @@ def main():
     ap.add_argument("--out", default="results/video/viltts_frontend_Frembg.mp4")
     ap.add_argument("--fps", type=int, default=10)
     ap.add_argument("--max-frames", type=int, default=300)
+    ap.add_argument("--label", default=None, help="override the variant label in the title")
     args = ap.parse_args()
 
     cfg = Config()
     ds = Dataset.load(args.data)
+    mono = bool(ds.meta.get("mono", False))
     from viltts.scenes import apply_scene
     apply_scene(cfg, ds.meta.get("scene", "land"))
     e = np.load(args.est)
@@ -177,6 +179,10 @@ def main():
     (cur,) = axE.plot([], [], color="black", lw=1.0)
 
     variant = "F-rembg (rembg/u2net mask)" if args.mask == "rembg" else "F-seg (MuJoCo mask)"
+    if mono:
+        variant = "Mono " + variant + ", left camera only"
+    if args.label:
+        variant = args.label
     fig.suptitle(f"VILTT vision frontend — {variant}, seed 0", fontsize=13, y=0.985)
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
@@ -213,7 +219,7 @@ def main():
         axL.set_title("Left camera (tracked features + mask)", fontsize=10)
         axR.clear(); axR.axis("off")
         axR.imshow(rgbR)
-        axR.set_title("Right camera", fontsize=10)
+        axR.set_title("Right camera (not used: monocular)" if mono else "Right camera", fontsize=10)
 
         mk_rg.set_data([gt_pI[k, 0]], [gt_pI[k, 1]])
         mk_re.set_data([est_pI_a[k, 0]], [est_pI_a[k, 1]])
