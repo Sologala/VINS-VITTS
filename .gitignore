@@ -3,13 +3,11 @@ __pycache__/
 .venv/
 venv/
 data/
-results/
 *.npz
-*.mp4
-*.png
 *.pdf
 .pikiloom/*
 !.pikiloom/skills/
 !.pikiloom/skills/**
 .agents/
 .claude/
+_lark_tmp/
