@@ -38,13 +38,18 @@ class TrajectoryConfig:
     robot_height: float = 4.0
     robot_height_amp: float = 1.0
     robot_height_rate: float = 0.1
-    # target (1m box), moves on a 3D circle + rotation
+    # target (1m box), moves on a circle + rotation
+    # target_mode: "3d" (UAV-like, 3D position + full attitude) or
+    #              "planar" (Turtlebot-like, fixed height + yaw only)
+    target_mode: str = "3d"
     target_circle_radius: float = 2.0
     target_circle_rate: float = 0.5
     target_height: float = 1.5
     target_height_amp: float = 0.5
     target_height_rate: float = 0.3
     target_yaw_rate: float = 0.4  # rad/s
+    # box center height in planar mode (box rests on the ground)
+    target_planar_height: float = 0.5
 
 
 @dataclass

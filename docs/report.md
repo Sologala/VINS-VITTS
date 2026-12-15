@@ -110,14 +110,14 @@ seed 注入，从而同一份数据集可做蒙特卡洛（与论文"固定一�
 | 项目 | 设定 |
 |---|---|
 | 跟踪机器人（模拟 Firefly 级别平台）| 绕原点圆周：半径 7 m、角速度 0.25 rad/s（线速度 1.75 m/s）、高度 4±1 m；相机始终朝向目标中心；轨迹长 52.5 m |
-| 目标（1 m 立方体盒）| 绕原点圆周：半径 2 m、角速度 0.5 rad/s、高度 1.5±0.5 m、偏航角速度 0.4 rad/s，叠加小幅横滚/俯仰摆动；代表点=盒角点；轨迹长 35.0 m |
+| 目标（1 m 立方体盒）| 贴地平面运动（Turtlebot 式）：绕原点圆周、半径 2 m、角速度 0.5 rad/s、固定高度 0.5 m、仅偏航旋转（角速度 0.4 rad/s）；代表点=盒角点；轨迹长 35.0 m |
 | 仿真时长 / 帧率 | 30 s；IMU 200 Hz；相机 20 Hz |
 | 目标特征 | 31 个（1 个代表点 + 30 个分布在盒 6 个面上的特征）|
 | 静态特征 | 120 个，散布在 ±15 m 地面（部分抬高至 z=2 m）|
 | 相机 | 立体 640×480，HFOV 60°，基线 0.1 m，左右目与 IMU 重合（外参平移 ±0.05 m）；像素噪声 σ=1 px |
 | IMU 噪声 | ADIS16448 量级：陀螺白噪声 1.13e-3 rad/s（200 Hz 每样本），加计 2.8e-2 m/s²；零偏随机游走 1e-4 / 1e-3；常值零偏 陀螺 [0.01,−0.008,0.012] rad/s、加计 [0.05,0.03,−0.04] m/s² |
 | 遮挡 | 从相机到特征点的线段与（目标坐标系下的）目标盒 AABB 做 slab 相交测试；被挡或落到图像外的观测剔除 |
-| 每帧观测数 | 静态特征约 68 个，目标特征约 31 个 |
+| 每帧观测数 | 静态特征约 50 个，目标特征约 31 个 |
 
 ### 3.2 MuJoCo 场景渲染
 
@@ -165,11 +165,11 @@ seed 注入，从而同一份数据集可做蒙特卡洛（与论文"固定一�
 
 | 指标 | 数值 |
 |---|---|
-| 相对位置 RMSE（目标 − 机器人）| **0.0800 m** |
-| 目标位置 RMSE（SE(3) 对齐）| 0.1013 m |
-| 机器人位置 RMSE（SE(3) 对齐）| 0.1403 m |
-| 目标朝向 RMSE（相对首帧）| 3.77° |
-| 机器人朝向 RMSE（相对首帧）| 0.81° |
+| 相对位置 RMSE（目标 − 机器人）| **0.1018 m** |
+| 目标位置 RMSE（SE(3) 对齐）| 0.1591 m |
+| 机器人位置 RMSE（SE(3) 对齐）| 0.1434 m |
+| 目标朝向 RMSE（相对首帧）| 4.47° |
+| 机器人朝向 RMSE（相对首帧）| 0.82° |
 
 ![3D and top-down trajectories](../results/figures/traj_3d_topdown.png)
 
@@ -185,24 +185,25 @@ seed 注入，从而同一份数据集可做蒙特卡洛（与论文"固定一�
 ### 4.2 蒙特卡洛（10 seeds）
 
 同一份真值数据集、10 组独立噪声实现（IMU + 像素噪声），RMSE 取均值 ± 标准差，
-并对照论文 Table I 的 Model 2（Local Velocity，general 3D target motion）一列：
+并对照论文 Table I 的 Model 2（Local Velocity）一列（论文为一般 3D 目标运动，
+本场景为贴地平面目标运动）：
 
 | 指标 | 本复现（10 seeds）| 论文 Table I（Model 2, Local Velocity）|
 |---|---|---|
-| 相对位置 RMSE | 0.149 ± 0.063 m | 0.028 m |
-| 目标位置 RMSE（SE(3) 对齐）| 0.147 ± 0.050 m | 0.318 m |
-| 机器人位置 RMSE（SE(3) 对齐）| 0.267 ± 0.119 m | 0.302 m |
-| 目标朝向 RMSE（相对首帧）| 4.53 ± 2.12° | 5.625° |
-| 机器人朝向 RMSE（相对首帧）| 1.48 ± 0.61° | 2.571° |
+| 相对位置 RMSE | 0.141 ± 0.076 m | 0.028 m |
+| 目标位置 RMSE（SE(3) 对齐）| 0.153 ± 0.066 m | 0.318 m |
+| 机器人位置 RMSE（SE(3) 对齐）| 0.212 ± 0.081 m | 0.302 m |
+| 目标朝向 RMSE（相对首帧）| 4.30 ± 2.15° | 5.625° |
+| 机器人朝向 RMSE（相对首帧）| 1.25 ± 0.37° | 2.571° |
 
 ![Monte Carlo summary](../results/figures/mc_summary.png)
 
 ![Monte Carlo curves](../results/figures/mc_curves.png)
 
-* 10 个 seed 全部收敛无发散（各 seed 相对位置 RMSE：0.080, 0.067, 0.199, 0.136,
-  0.100, 0.093, 0.175, 0.196, 0.260, 0.183 m）。
+* 10 个 seed 全部收敛无发散（各 seed 相对位置 RMSE：0.102, 0.194, 0.144, 0.191,
+  0.090, 0.083, 0.093, 0.061, 0.130, 0.317 m）。
 * 除相对位置外，各指标与论文 Table I 的 Model 2 列处于同一量级（目标/机器人位置、
-  目标朝向、机器人朝向均吻合或更优）。相对位置 RMSE（0.149 m）高于论文的 0.028 m，
+  目标朝向、机器人朝向均吻合或更优）。相对位置 RMSE（0.141 m）高于论文的 0.028 m，
   原因包括：场景运动尺度与几何不同（本场景机器人轨迹 52.5 m，而论文 RotorS 仿真约
   186 m）、目标过程噪声按本场景运动统计量选择、且未实现论文中非状态目标特征的
   MSCKF 边缘化更新；论文数值还受其特定仿真设置影响，不能逐项等同比较。
@@ -214,14 +215,14 @@ seed 注入，从而同一份数据集可做蒙特卡洛（与论文"固定一�
 
 | 配置 | 总体 rel RMSE | 总体目标位置 RMSE | 总体目标朝向 RMSE | 遮挡期间 rel RMSE | 遮挡期间朝向 RMSE |
 |---|---|---|---|---|---|
-| **VILTT（代表点 + 目标刚体特征）** | **0.0783 m** | **0.0996 m** | **3.77°** | **0.0509 m** | **3.41°** |
-| 仅代表点（无其他目标特征）| 0.3959 m | 0.4415 m | 83.36° | 0.5886 m | 73.83° |
+| **VILTT（代表点 + 目标刚体特征）** | **0.1061 m** | **0.1639 m** | **4.47°** | **0.1375 m** | **4.90°** |
+| 仅代表点（无其他目标特征）| 0.5219 m | 0.3420 m | 70.65° | 0.7711 m | 61.56° |
 
 ![Occlusion experiment](../results/figures/occlusion_experiment.png)
 
 结果直接验证了论文的核心论点：代表点被遮挡 10 s 期间，VILTT 仍能依靠目标上的
-其他刚体特征保持目标位置（~5 cm）与朝向（~3.4°）跟踪；而仅使用代表点的方案在
-遮挡期间迅速漂移（位置误差 ~0.6 m、朝向误差 ~74°），重新观测后也只能部分恢复。
+其他刚体特征保持目标位置（~14 cm）与朝向（~4.9°）跟踪；而仅使用代表点的方案在
+遮挡期间迅速漂移（位置误差 ~0.77 m、朝向误差 ~62°），重新观测后也只能部分恢复。
 
 ### 4.4 消融实验
 
@@ -229,17 +230,17 @@ seed 0，同一数据集：
 
 | 配置 | 相对位置 RMSE | 目标位置 RMSE | 机器人位置 RMSE | 目标朝向 RMSE |
 |---|---|---|---|---|
-| **VILTT（full）** | **0.0800 m** | **0.1013 m** | 0.1403 m | **3.77°** |
-| 仅代表点（rep_only）| 0.2995 m | 0.2781 m | 0.1806 m | 77.31° |
-| 仅 VINS + 开环目标传播（vins_only）| 8.4700 m | 2.5699 m | 0.1010 m | 53.03° |
+| **VILTT（full）** | **0.1018 m** | **0.1591 m** | 0.1434 m | **4.47°** |
+| 仅代表点（rep_only）| 0.4454 m | 0.2978 m | 0.3555 m | 72.75° |
+| 仅 VINS + 开环目标传播（vins_only）| 3.1225 m | 3.6312 m | 0.1693 m | 5.05° |
 
 ![Ablation](../results/figures/ablation.png)
 
 * **rep_only**：只用代表点更新时，目标朝向没有任何测量约束（代表点只是一个 3D 点），
-  理论不可观；朝向 RMSE 达 77.3°。说明"把目标刚体特征保持在状态中以防朝向漂移"是必要的。
+  理论不可观；朝向 RMSE 达 72.8°。说明"把目标刚体特征保持在状态中以防朝向漂移"是必要的。
 * **vins_only**：只做静态特征 MSCKF、目标状态仅按 Model 2 开环传播时，机器人自身
-  定位依然很准（0.101 m，说明 VINS 基线工作正常），但目标很快漂移（相对误差 8.47 m、
-  朝向 53°），说明紧耦合目标观测的必要性。
+  定位依然很准（0.169 m，说明 VINS 基线工作正常），但目标很快漂移（相对误差 3.12 m），
+  说明紧耦合目标观测的必要性。
 
 ### 4.5 仿真视频
 
@@ -258,6 +259,63 @@ seed 0，同一数据集：
 
 ---
 
+## 4.6 视觉前端（渲染 + FAST/KLT + 分割）
+
+在合成特征管线之外，实现了论文真机实验同款的**渲染视觉前端**，并做三组对比：
+
+* **S**（合成特征，新平面场景）：基准。
+* **F-seg**（前端 + MuJoCo 分割 mask）：渲染 + FAST/KLT + RANSAC 前端，目标 mask
+  用 MuJoCo 分割渲染的真值——隔离**前端特征噪声**的贡献。
+* **F-rembg**（前端 + rembg/u2net mask）：同上，但目标 mask 用 rembg 显著性分割
+  ——即完整的前端流程，额外包含**分割误差**的贡献。
+
+### 前端实现
+
+* 场景：MuJoCo 渲染（EGL 离屏）——棋盘地面、5 根纹理立柱、目标盒贴**非周期随机
+  渐变块纹理**（块边界为 FAST 角点，块内渐变方向随机使局部模式唯一，避免 KLT 在
+  小目标盒上的周期纹理歧义）；立体相机位姿与合成管线逐像素一致（`tests/_mujoco_camera_check.py` 校验）。
+* 检测：FAST（均匀网格，~200 点/帧）；跟踪：KLT（左-左、右-右时间 + 左-右立体，
+  任一失败即终止 + forward-backward 一致性 <1.5 px）；RANSAC：静态特征 8-point
+  基础矩阵外点剔除；视差门控（3-20 px，排除深度不确定的远处特征）。
+* 目标分割：F-seg 用 MuJoCo 分割渲染（几何精确）；F-rembg 用 rembg/u2net
+  （320×240 推理，CPU，首次运行自动下载 176 MB 模型）。
+* 代表点（无标记）：按"mask 质心最近的特征"原则，**每 15 帧重选**（避免单个
+  KLT 特征在 30 s 内的模板漂移——实测单个代表点漂移 ~0.7 m），GT 分段重锚定。
+* 估计器（最小改动）：静态/目标特征更新加**逐观测 Mahalanobis 门控**；代表点
+  连续 3 帧被门控拒绝时**重锚定**（对应论文推荐的"Mahalanobis 检验失败后重初始化
+  目标"）。
+
+### 结果（10 seeds 蒙特卡洛）
+
+![Frontend position comparison](../results/figures/frontend_position.png)
+
+![Frontend orientation comparison](../results/figures/frontend_orientation.png)
+
+| 变体 | 相对位置 RMSE | 目标位置 RMSE | 机器人位置 RMSE | 目标朝向 RMSE | 机器人朝向 RMSE |
+|---|---|---|---|---|---|
+| **S** | 0.141 ± 0.076 m | 0.153 ± 0.066 m | 0.212 ± 0.081 m | 4.3 ± 2.2° | 1.3 ± 0.4° |
+| **F-seg** | 0.759 ± 0.028 m | 0.527 ± 0.021 m | 1.013 ± 0.166 m | 24.1 ± 1.5° | 4.8 ± 0.6° |
+| **F-rembg** | 0.678 ± 0.070 m | 0.678 ± 0.060 m | 0.636 ± 0.150 m | 52.7 ± 20.7° | 3.3 ± 0.7° |
+
+### 分割质量（F-rembg）
+
+rembg 与 MuJoCo 真值 mask 的 IoU 呈双峰分布：约一半帧 IoU > 0.6（中位数 0.62），
+但有 ~28% 的帧 mask 完全失效（IoU < 0.1，目标短暂出画/轮廓分裂），均值 0.43：
+
+![rembg IoU](../results/figures/rembg_iou.png)
+
+* **F-seg vs S**：位置 RMSE 高约 3-5 倍（前端特征噪声 ~2 px、重尾 + 目标特征
+  跟踪损失），符合"前端噪声 >1 px、RMSE 略高"的预期量级。
+* **F-rembg vs F-seg**：位置误差与 F-seg 相当或略优（rel 0.678 vs 0.759 m、
+  机器人 0.636 vs 1.013 m——rembg mask 内目标特征更多，每帧 27.6 vs 20.7 个），
+  但目标朝向误差显著放大且种子间方差大（52.7±20.7° vs 24.1±1.5°）：分割失效帧
+  带来的目标特征噪声直接损失小目标盒上本就较弱的朝向约束。这是前端流程的真实
+  代价，论文真机实验用 fiducial tag 规避了分割误差。
+* 三组对比隔离了"特征噪声"与"分割误差"两个因素，是本次复现对论文仿真
+  （仅合成特征）的扩展。
+
+---
+
 ## 5. 讨论与局限
 
 1. **复现范围裁剪**：只实现了论文的 Model 2（局部常速度），Model 1/3 未实现；
@@ -273,8 +331,8 @@ seed 0，同一数据集：
 3. **初始化**：仿真中滤波器初值取真值 + 小扰动（论文 Monte Carlo 仿真同样从真值
    轨迹出发并加噪声）；未实现真实系统的目标初始化流程（论文用 fiducial tag 检测 +
    首次观测初始化目标代表点）。
-4. **可视化与前端**：未实现图像渲染 + FAST/KLT 特征跟踪前端（论文仿真也使用合成特征
-   投影）；真实实验（Turtlebot + RTK-GPS）不在本次复现范围内。
+4. **可视化与前端**：已实现渲染 + FAST/KLT 视觉前端（见 4.6）；真实实验
+   （Turtlebot + RTK-GPS）不在本次复现范围内。
 5. **评估口径**：VINS 的全局位置与偏航、以及 Model 2 下的目标初始朝向不可观，
    因此位置绝对误差按 SE(3) 对齐后评估，朝向误差按"相对首帧朝向"评估（与论文一致）。
 6. **计算性能**：单次 30 s 序列在 1 个 CPU 核上约 31–35 s（Python + numpy 离线
@@ -288,16 +346,24 @@ seed 0，同一数据集：
 ## 6. 复现方式
 
 ```bash
-pip install mujoco scipy numpy matplotlib pyyaml
+pip install mujoco scipy numpy matplotlib pyyaml opencv-python rembg
 
-python run_sim.py --duration 30        # 生成 data/viltts.npz
-python run_est.py --seed 0             # 单次运行 + RMSE
-python run_mc.py --seeds 10 --save-curves
-python run_occlusion.py --seed 0 --t0 10 --t1 20
-python run_ablation.py --seed 0
-python run_viz.py
-MUJOCO_GL=egl python run_video.py
+python run_sim.py --mode planar --out data/viltts_S.npz   # 合成特征数据集
+MUJOCO_GL=egl python run_frontend.py --mode seg --out data/viltts_Fseg.npz      # 前端 + MuJoCo mask
+MUJOCO_GL=egl python run_frontend.py --mode rembg --out data/viltts_Frembg.npz  # 前端 + rembg mask
+
+for ds in data/viltts_S.npz data/viltts_Fseg.npz data/viltts_Frembg.npz; do
+  python run_est.py --data "$ds" --seed 0     # 单次运行 + RMSE
+  python run_mc.py --data "$ds" --seeds 10 --save-curves --out results/mc_$(basename "$ds" .npz).json
+done
+python run_occlusion.py --data data/viltts_S.npz --seed 0 --t0 10 --t1 20 --out results/occlusion_S.npz
+python run_ablation.py --data data/viltts_S.npz --seed 0 --out results/ablation_S.npz
+python run_viz.py --data data/viltts_S.npz
+python run_frontend_viz.py
+MUJOCO_GL=egl python run_video.py --data data/viltts_S.npz
 ```
+
+（以上步骤的完整脚本见 `run_all.sh`；CPU 限速运行：`OMP_NUM_THREADS=1 nice -n 10 taskset -c 0,1 ./run_all.sh`。）
 
 单元测试：
 

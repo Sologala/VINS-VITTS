@@ -97,7 +97,7 @@ def run_estimator(ds, seed=0, q_vel=None, q_omega=None, **kwargs):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="data/viltts.npz")
+    ap.add_argument("--data", default="data/viltts_S.npz")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--qvel", type=float, default=None)
     ap.add_argument("--qomega", type=float, default=None)

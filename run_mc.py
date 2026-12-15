@@ -14,7 +14,7 @@ from run_est import compute_metrics
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="data/viltts.npz")
+    ap.add_argument("--data", default="data/viltts_S.npz")
     ap.add_argument("--seeds", type=int, default=10)
     ap.add_argument("--qvel", type=float, default=None)
     ap.add_argument("--qomega", type=float, default=None)

@@ -29,18 +29,20 @@ def target_features_box_frame(cfg: Config, rng: np.random.Generator) -> np.ndarr
 
 
 def static_features(cfg: Config, rng: np.random.Generator) -> np.ndarray:
-    """Static features scattered on the ground plane (z=0) and slightly above."""
-    s = cfg.feat.static_spread
+    """Static features matching the rendered scene: ground grid + pillar faces."""
+    from viltts.sim.scene_layout import ground_grid_points, pillar_face_points
+
+    ground = ground_grid_points()
+    pillars = pillar_face_points(seed=int(rng.integers(0, 2**31)))
+    # keep the total count in the configured ballpark
     n = cfg.feat.n_static
-    pts = np.empty((n, 3))
-    for i in range(n):
-        if i % 4 == 0:
-            # a fraction elevated (on small poles) for vertical structure
-            z = rng.uniform(0.0, 2.0)
-        else:
-            z = 0.0
-        pts[i] = [rng.uniform(-s, s), rng.uniform(-s, s), z]
-    return pts
+    if len(ground) + len(pillars) > n:
+        keep_g = int(n * 0.6)
+        keep_p = n - keep_g
+        idx_g = rng.choice(len(ground), keep_g, replace=False)
+        idx_p = rng.choice(len(pillars), keep_p, replace=False)
+        return np.vstack([ground[idx_g], pillars[idx_p]])
+    return np.vstack([ground, pillars])
 
 
 def project_point(X_G: np.ndarray, q_CG: np.ndarray, p_CG: np.ndarray, K: np.ndarray):
@@ -73,23 +75,51 @@ def ray_box_occluded(
     """
     origin_G = np.asarray(origin_G, dtype=float)
     X_G = np.asarray(X_G, dtype=float)
-    d = X_G - origin_G
-    R_TG = quat_2_Rot(q_TG)  # maps G -> T
-    o = R_TG @ (origin_G - box_center_G)
-    dT = R_TG @ d
-    tmin, tmax = -np.inf, np.inf
+    t_entry = _ray_box_slab(origin_G, X_G - origin_G, box_center_G, q_TG, half_extent)
+    if t_entry is None:
+        return False
+    # occluded if the box interior is entered substantially before the feature
+    return t_entry < 1.0 - eps
+
+
+def _ray_box_slab(origin_G, d, box_center_G, q_TG, half_extent):
+    """Slab test: entry t of ray origin + t*d into the box, or None if no hit.
+
+    d is NOT normalized (t is in units of |d|); the hit is the full ray
+    (t in [0, inf)).
+    """
+    origin_G = np.asarray(origin_G, dtype=float)
+    d = np.asarray(d, dtype=float)
+    half = np.asarray(half_extent, dtype=float)
+    if half.ndim == 0:
+        half = np.full(3, float(half))
+    R = quat_2_Rot(q_TG)
+    o = R @ (origin_G - np.asarray(box_center_G, dtype=float))
+    dT = R @ d
+    tmin, tmax = 0.0, np.inf
     for k in range(3):
         if abs(dT[k]) < 1e-12:
-            if o[k] < -half_extent or o[k] > half_extent:
-                return False
+            if o[k] < -half[k] or o[k] > half[k]:
+                return None
         else:
-            t1 = (-half_extent - o[k]) / dT[k]
-            t2 = (half_extent - o[k]) / dT[k]
+            t1 = (-half[k] - o[k]) / dT[k]
+            t2 = (half[k] - o[k]) / dT[k]
             tnear, tfar = min(t1, t2), max(t1, t2)
             tmin = max(tmin, tnear)
             tmax = min(tmax, tfar)
             if tmin > tmax:
-                return False
-    tmin = max(tmin, 0.0)
-    tmax = min(tmax, 1.0)
-    return (tmax - tmin) > eps and tmin < 1.0 - eps
+                return None
+    return tmin
+
+
+def ray_box_entry(origin_G, d, box_center_G, q_TG, half_extent):
+    """Entry t of a ray into the box (units of |d|), or None."""
+    return _ray_box_slab(origin_G, d, box_center_G, q_TG, half_extent)
+
+
+def ray_aabb_occluded(origin_G, X_G, center_G, half_extent, eps=1e-4):
+    """True if the segment origin->X passes through an axis-aligned box."""
+    q_id = np.array([0.0, 0.0, 0.0, 1.0])
+    t_entry = _ray_box_slab(origin_G, np.asarray(X_G, dtype=float) - origin_G,
+                            center_G, q_id, half_extent)
+    return t_entry is not None and t_entry < 1.0 - eps

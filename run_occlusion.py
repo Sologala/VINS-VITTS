@@ -30,7 +30,7 @@ def run_variant(ds, seed, t0, t1, use_target_features=True):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="data/viltts.npz")
+    ap.add_argument("--data", default="data/viltts_S.npz")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--t0", type=float, default=10.0)
     ap.add_argument("--t1", type=float, default=20.0)

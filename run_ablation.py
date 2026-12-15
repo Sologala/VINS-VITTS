@@ -20,7 +20,7 @@ from run_est import compute_metrics
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="data/viltts.npz")
+    ap.add_argument("--data", default="data/viltts_S.npz")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="results/ablation_seed0.npz")
     args = ap.parse_args()

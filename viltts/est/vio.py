@@ -10,14 +10,14 @@ from viltts.est.state import State
 from viltts.est.propagator import Propagator
 from viltts.est.motion_models import Model2
 from viltts.est import updater_static, updater_target
-from viltts.est.ekf import ekf_update
+from viltts.est.ekf import ekf_update, iterative_gate
 
 
 class VILTT:
     def __init__(self, ds, cfg: Config, model=None, seed=0,
                  window=20, max_track=20, use_target=True, use_static=True,
                  max_target_feats=64, rep_occlusion=None,
-                 use_target_features=True):
+                 use_target_features=True, gate_p=0.95):
         self.ds = ds
         self.cfg = cfg
         self.model = model or Model2()
@@ -31,11 +31,16 @@ class VILTT:
         self.rep_occlusion = list(rep_occlusion) if rep_occlusion else []
         # if False, only the representative point is used for target updates
         self.use_target_features = use_target_features
+        # Mahalanobis gate confidence for outlier rejection
+        self.gate_p = gate_p
         self.K = ds.K
         self.extL = (ds.ext_left_q, ds.ext_left_p)
         self.extR = (ds.ext_right_q, ds.ext_right_p)
         self.gravity = np.array([0.0, 0.0, ds.meta["gravity_z"]])
         self.pixel_noise = ds.meta["pixel_noise"]
+        # synthetic pixel noise added per MC seed; datasets whose noise is real
+        # (e.g. the rendered-feature frontend) set pixel_noise_sim = 0
+        self.pixel_noise_sim = float(ds.meta.get("pixel_noise_sim", ds.meta["pixel_noise"]))
 
     # ---- noise synthesis ----
     def _noisy_sensors(self):
@@ -52,8 +57,8 @@ class VILTT:
             ba = ba + imu.accel_rw * np.sqrt(dt) * rng.standard_normal(3)
             gyro_m[k] = self.ds.imu_gyro[k] + bg + imu.gyro_noise * rng.standard_normal(3)
             acc_m[k] = self.ds.imu_acc[k] + ba + imu.accel_noise * rng.standard_normal(3)
-        uv_s = self.ds.obs_static_uv + self.pixel_noise * rng.standard_normal(self.ds.obs_static_uv.shape)
-        uv_t = self.ds.obs_target_uv + self.pixel_noise * rng.standard_normal(self.ds.obs_target_uv.shape)
+        uv_s = self.ds.obs_static_uv + self.pixel_noise_sim * rng.standard_normal(self.ds.obs_static_uv.shape)
+        uv_t = self.ds.obs_target_uv + self.pixel_noise_sim * rng.standard_normal(self.ds.obs_target_uv.shape)
         return gyro_m, acc_m, uv_s, uv_t
 
     @staticmethod
@@ -146,6 +151,7 @@ class VILTT:
         # feature tracking
         tracks = {}  # feat_id -> list of (clone_idx, cam_idx, uv)
         feat_to_idx = {}  # dataset feat id -> state feature index
+        rep_rej = 0  # consecutive rejected rep updates
 
         # records
         rec = {
@@ -161,6 +167,20 @@ class VILTT:
             while imu_idx < len(ds.imu_t) and ds.imu_t[imu_idx] < t_k - 1e-9:
                 prop.propagate_step(s, gyro_m[imu_idx], acc_m[imu_idx], dt_imu)
                 imu_idx += 1
+
+            # ---- trim the clone window BEFORE adding the new clone ----
+            # (keeps clone indices in [0, window-1]; observations recorded this
+            # frame then always point at the freshly added clone)
+            while len(s.clones) >= self.window:
+                s.drop_oldest_clone()
+                for feat in list(tracks.keys()):
+                    new_track = []
+                    for (ci, cam, uv) in tracks[feat]:
+                        if ci > 0:
+                            new_track.append((ci - 1, cam, uv))
+                    tracks[feat] = new_track
+                    if not tracks[feat]:
+                        del tracks[feat]
 
             # ---- clone ----
             s.add_clone(t_k, s.q_IG.copy(), s.p_I.copy())
@@ -178,7 +198,8 @@ class VILTT:
                 for feat in list(tracks.keys()):
                     if feat not in seen or len(tracks[feat]) >= self.max_track:
                         res = updater_static.feature_residual(
-                            s, tracks[feat], self.K, self.pixel_noise, self.extL, self.extR
+                            s, tracks[feat], self.K, self.pixel_noise,
+                            self.extL, self.extR, gate_p=self.gate_p
                         )
                         if res is not None:
                             r, H = res
@@ -215,14 +236,36 @@ class VILTT:
                                 s.add_target_feat(pf_t)
                                 feat_to_idx[feat] = len(s.target_feats) - 1
 
-                # rep point update
+                # rep point update (gated; re-anchor after 3 consecutive
+                # rejections — absorbs rep switches / KLT losses)
                 res = updater_target.rep_point_residual(s, rep_obs, self.K, self.extL, self.extR)
                 if res is not None:
                     r, H = res
                     R = self.pixel_noise**2 * np.eye(len(r))
-                    ekf_update(s, r, H, R)
+                    gated = iterative_gate(r, H, s.P, R, min(self.gate_p, 0.90))
+                    if gated is not None:
+                        rep_rej = 0
+                        ekf_update(s, *gated)
+                    elif len(rep_obs) >= 2:
+                        rep_rej += 1
+                    else:
+                        rep_rej = 0
+                    if rep_rej >= 3 and len(rep_obs) >= 2:
+                        obs_lr = rep_obs[:2]
+                        if obs_lr[0][1] != obs_lr[1][1]:
+                            uvL = obs_lr[0][2] if obs_lr[0][1] == 0 else obs_lr[1][2]
+                            uvR = obs_lr[1][2] if obs_lr[1][1] == 1 else obs_lr[0][2]
+                            X_G = self._stereo_triangulate(s.p_I, s.q_IG, uvL, uvR)
+                            s.p_T = X_G
+                            ti = s.target_idx()
+                            s.P[ti.start + 6:ti.start + 9, :] = 0.0
+                            s.P[:, ti.start + 6:ti.start + 9] = 0.0
+                            s.P[ti.start + 6:ti.start + 9, ti.start + 6:ti.start + 9] = (0.5 ** 2) * np.eye(3)
+                            rep_rej = 0
 
-                # target feature updates (per-feature)
+                # target feature updates (per-feature, gated; the frontend's
+                # small-box features are noisier, so the gate and R are looser)
+                tf_noise = max(self.pixel_noise, 2.0)
                 for feat in list(feat_to_idx.keys()):
                     if feat in feat_obs:
                         res = updater_target.target_feature_residual(
@@ -230,22 +273,10 @@ class VILTT:
                         )
                         if res is not None:
                             r, H = res
-                            R = self.pixel_noise**2 * np.eye(len(r))
-                            ekf_update(s, r, H, R)
-
-            # ---- drop old clones ----
-            while len(s.clones) > self.window:
-                s.drop_oldest_clone()
-                # shift clone indices stored in active static feature tracks
-                # (observations tied to the dropped oldest clone are discarded)
-                for feat in list(tracks.keys()):
-                    new_track = []
-                    for (ci, cam, uv) in tracks[feat]:
-                        if ci > 0:
-                            new_track.append((ci - 1, cam, uv))
-                    tracks[feat] = new_track
-                    if not tracks[feat]:
-                        del tracks[feat]
+                            R = tf_noise**2 * np.eye(len(r))
+                            gated = iterative_gate(r, H, s.P, R, min(self.gate_p, 0.75))
+                            if gated is not None:
+                                ekf_update(s, *gated)
 
             # ---- record ----
             rec["t"].append(t_k)

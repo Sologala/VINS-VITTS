@@ -12,8 +12,12 @@ from viltts.sim.features import (
     static_features,
     project_point,
     ray_box_occluded,
+    ray_aabb_occluded,
 )
+from viltts.sim.scene_layout import pillar_boxes
 from viltts.sim.dataset import Dataset
+
+_pillar_boxes = pillar_boxes()
 
 
 def _interp(x_fine: np.ndarray, t_fine: np.ndarray, t_out: np.ndarray) -> np.ndarray:
@@ -82,6 +86,8 @@ def generate(cfg: Config, out_path: str) -> Dataset:
                     continue
                 if ray_box_occluded(p_CG, X, box_c, q_TG):
                     continue
+                if any(ray_aabb_occluded(p_CG, X, c, h) for c, _, h in _pillar_boxes):
+                    continue
                 if u < 0 or u >= cfg.cam.width or v < 0 or v >= cfg.cam.height:
                     continue
                 obs_s_f.append(f); obs_s_c.append(cam_idx); obs_s_i.append(i)
@@ -93,6 +99,8 @@ def generate(cfg: Config, out_path: str) -> Dataset:
                 if not ok:
                     continue
                 if ray_box_occluded(p_CG, X, box_c, q_TG):
+                    continue
+                if any(ray_aabb_occluded(p_CG, X, c, h) for c, _, h in _pillar_boxes):
                     continue
                 if u < 0 or u >= cfg.cam.width or v < 0 or v >= cfg.cam.height:
                     continue

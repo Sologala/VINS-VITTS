@@ -9,16 +9,20 @@ from viltts.sim.dataset import Dataset
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default="data/viltts.npz")
+    ap.add_argument("--out", default=None, help="output npz path (default: data/viltts_<mode>.npz)")
+    ap.add_argument("--mode", choices=["3d", "planar"], default="3d",
+                    help="target motion mode: 3d (UAV-like) or planar (Turtlebot-like)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--duration", type=float, default=None)
     args = ap.parse_args()
 
     cfg = Config(seed=args.seed)
+    cfg.traj.target_mode = args.mode
     if args.duration is not None:
         cfg.traj.duration = args.duration
 
-    ds = generate(cfg, args.out)
+    out = args.out or f"data/viltts_{args.mode}.npz"
+    ds = generate(cfg, out)
     print(ds.summary())
 
     # sanity: visibility statistics

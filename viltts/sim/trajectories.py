@@ -57,12 +57,19 @@ class TrajectorySampler:
         c = self.cfg.traj
         x = c.target_circle_radius * np.cos(c.target_circle_rate * t)
         y = c.target_circle_radius * np.sin(c.target_circle_rate * t)
-        z = c.target_height + c.target_height_amp * np.sin(c.target_height_rate * t)
+        if c.target_mode == "planar":
+            z = np.full_like(x, c.target_planar_height)  # fixed height (box on ground)
+        else:
+            z = c.target_height + c.target_height_amp * np.sin(c.target_height_rate * t)
         return np.stack([x, y, z], axis=-1)
 
     def _target_quat(self, t: np.ndarray) -> np.ndarray:
         """q_TG(t): smooth SO(3) trajectory (yaw + small roll/pitch wobble)."""
         c = self.cfg.traj
+        if c.target_mode == "planar":
+            # Turtlebot-like: yaw only (fixed height)
+            yaw = c.target_yaw_rate * t
+            return np.array([quat_exp(np.array([0.0, 0.0, yaw_i])) for yaw_i in yaw])
         roll = 0.25 * np.sin(0.3 * t)
         pitch = 0.3 * np.sin(0.5 * t)
         yaw = c.target_yaw_rate * t

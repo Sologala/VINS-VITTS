@@ -9,13 +9,16 @@ The estimator (MSCKF-based VINS + tightly-coupled 3-D rigid-body target
 tracking, target motion Model 2) is implemented from scratch in Python, and the
 simulation environment is built with MuJoCo (synthetic stereo feature
 projections, 1 px pixel noise, ADIS16448-like IMU noise, occlusion checking).
+A rendered-feature vision frontend (MuJoCo stereo rendering + FAST/KLT +
+8-point RANSAC + rembg or segmentation masks) is also included
+(`viltts/frontend/`, `run_frontend.py`).
 Full report (Chinese): [`docs/report.md`](docs/report.md).
 
 ## Results at a glance
 
-10-seed Monte-Carlo (mean ± std): relative position RMSE **0.149 ± 0.063 m**,
-target position 0.147 ± 0.050 m, robot position 0.267 ± 0.119 m, target
-orientation 4.53 ± 2.12°, robot orientation 1.48 ± 0.61°.
+10-seed Monte-Carlo (mean ± std): relative position RMSE **0.141 ± 0.076 m**,
+target position 0.153 ± 0.066 m, robot position 0.212 ± 0.081 m, target
+orientation 4.30 ± 2.15°, robot orientation 1.25 ± 0.37°.
 
 **Trajectories (GT vs. estimate, SE(3)-aligned)**
 
@@ -46,3 +49,30 @@ rep-point-only drifts)
 
 More figures (synthetic camera observations, robot camera view, Monte-Carlo
 curves): [`results/figures/`](results/figures).
+
+## Vision frontend
+
+Beyond the synthetic-feature pipeline, a rendered-feature frontend is included
+(`run_frontend.py`): MuJoCo stereo rendering + FAST/KLT tracking + 8-point
+RANSAC + target segmentation (MuJoCo segmentation maps or rembg/u2net) +
+marker-less representative point, feeding the same estimator unchanged.
+Three variants are compared (10-seed Monte-Carlo):
+
+![frontend position comparison](results/figures/frontend_position.png)
+
+![frontend orientation comparison](results/figures/frontend_orientation.png)
+
+| variant | rel pos RMSE | target pos | robot pos | target orient | robot orient |
+|---|---|---|---|---|---|
+| S (synthetic) | 0.141 ± 0.076 m | 0.153 ± 0.066 m | 0.212 ± 0.081 m | 4.3 ± 2.2° | 1.3 ± 0.4° |
+| F-seg (MuJoCo mask) | 0.759 ± 0.028 m | 0.527 ± 0.021 m | 1.013 ± 0.166 m | 24.1 ± 1.5° | 4.8 ± 0.6° |
+| F-rembg (u2net mask) | 0.678 ± 0.070 m | 0.678 ± 0.060 m | 0.636 ± 0.150 m | 52.7 ± 20.7° | 3.3 ± 0.7° |
+
+**rembg mask quality** (IoU vs. MuJoCo ground-truth segmentation; bimodal —
+most frames >0.6, ~28% of frames near-total failure):
+
+![rembg IoU](results/figures/rembg_iou.png)
+
+The gap between S and F-seg isolates the feature-noise cost of a real frontend;
+the gap between F-seg and F-rembg isolates the segmentation-error cost
+(mostly target orientation, 52.7° vs 24.1°).

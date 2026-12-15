@@ -5,6 +5,7 @@ import numpy as np
 
 from viltts.lie import quat_2_Rot, skew
 from viltts.est.measurement import meas_and_jac
+from viltts.est.ekf import mahalanobis_gate
 
 
 def triangulate(state, observations, K, extr_left, extr_right):
@@ -31,29 +32,55 @@ def triangulate(state, observations, K, extr_left, extr_right):
     return X
 
 
-def feature_residual(state, observations, K, pixel_noise, extr_left, extr_right):
-    """Returns (r_proj, H_proj) for one static feature, or None if unusable."""
+def feature_residual(state, observations, K, pixel_noise, extr_left, extr_right,
+                     gate_p=0.99, max_drop_frac=0.5):
+    """Returns (r_proj, H_proj) for one static feature, or None if unusable.
+
+    Per-observation Mahalanobis gating is applied on the RAW residuals (before
+    the nullspace projection, where each 2-row block still corresponds to one
+    observation); features that still fail the gate are rejected entirely.
+    """
     if len(observations) < 3:
         return None
 
     G_pf = triangulate(state, observations, K, extr_left, extr_right)
 
-    r_all, Hx_all, Hf_all = [], [], []
+    raw = []  # (r_i (2,), Hx_i (2, dim), Hf_i (2,3))
     for clone_idx, cam_idx, uv in observations:
         q_IG, p_I = state.clones[clone_idx][1], state.clones[clone_idx][2]
         extr = extr_left if cam_idx == 0 else extr_right
         z_hat, H_theta, H_p, H_XG = meas_and_jac(q_IG, p_I, G_pf, extr, K)
-        r_all.append(np.asarray(uv) - z_hat)
+        r_i = np.asarray(uv, dtype=float) - z_hat
         Hx = np.zeros((2, state.dim))
         ci = state.clone_idx(clone_idx)
         Hx[:, ci.start : ci.start + 3] = H_theta
         Hx[:, ci.start + 3 : ci.start + 6] = H_p
-        Hx_all.append(Hx)
-        Hf_all.append(H_XG)
+        raw.append((r_i, Hx, H_XG))
 
-    r = np.concatenate(r_all)
-    Hx = np.vstack(Hx_all)
-    Hf = np.vstack(Hf_all)
+    # ---- per-observation iterative gating ----
+    idx = list(range(len(raw)))
+    R_i = pixel_noise**2 * np.eye(2)
+    min_keep = max(4, int(len(raw) * (1.0 - max_drop_frac)))
+    ok = True
+    while True:
+        r = np.concatenate([raw[i][0] for i in idx])
+        Hx = np.vstack([raw[i][1] for i in idx])
+        R = pixel_noise**2 * np.eye(len(r))
+        _, _, ok = mahalanobis_gate(r, Hx, state.P, R, gate_p)
+        if ok or len(idx) <= min_keep:
+            break
+        m_i = []
+        for i in idx:
+            rr, HH, _ = raw[i]
+            S = HH @ state.P @ HH.T + R_i + 1e-10 * np.eye(2)
+            m_i.append(float(rr @ np.linalg.solve(S, rr)))
+        idx.pop(int(np.argmax(m_i)))
+    if not ok:
+        return None
+
+    r = np.concatenate([raw[i][0] for i in idx])
+    Hx = np.vstack([raw[i][1] for i in idx])
+    Hf = np.vstack([raw[i][2] for i in idx])
 
     U, s, Vt = np.linalg.svd(Hf, full_matrices=True)
     rank = int(np.sum(s > 1e-9 * max(s[0], 1.0)))

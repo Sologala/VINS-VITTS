@@ -272,19 +272,19 @@ def plot_ablation(ab_path="results/ablation_seed0.npz"):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="data/viltts.npz")
+    ap.add_argument("--data", default="data/viltts_S.npz")
     args = ap.parse_args()
     ds = Dataset.load(args.data)
     plot_trajectories(ds)
     plot_errors(ds)
     plot_camera_view(ds)
-    if os.path.exists("results/mc_results.json"):
-        plot_mc()
-        plot_mc_curves()
-    if os.path.exists("results/occlusion_seed0.npz"):
-        plot_occlusion()
-    if os.path.exists("results/ablation_seed0.npz"):
-        plot_ablation()
+    if os.path.exists("results/mc_S.json"):
+        plot_mc("results/mc_S.json", "results/mc_S_curves.npz")
+        plot_mc_curves("results/mc_S_curves.npz")
+    if os.path.exists("results/occlusion_S.npz"):
+        plot_occlusion("results/occlusion_S.npz")
+    if os.path.exists("results/ablation_S.npz"):
+        plot_ablation("results/ablation_S.npz")
 
 
 if __name__ == "__main__":
