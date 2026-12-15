@@ -16,6 +16,8 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--duration", type=float, default=None)
     ap.add_argument("--frames", type=int, default=None, help="limit frame count (debug)")
+    ap.add_argument("--mono", action="store_true",
+                    help="monocular frontend (left camera only, no stereo KLT/disparity gating)")
     args = ap.parse_args()
 
     from viltts.scenes import apply_scene
@@ -28,7 +30,10 @@ def main():
 
     out = args.out or (f"data/viltts_F{args.mode}.npz" if args.scene == "land"
                        else f"data/viltts_{args.scene}_F{args.mode}.npz")
-    ds = build_frontend_dataset(cfg, out, mask_mode=args.mode, max_frames=args.frames)
+    if args.mono and args.out is None:
+        out = out.replace(".npz", "_mono.npz")
+    ds = build_frontend_dataset(cfg, out, mask_mode=args.mode, max_frames=args.frames,
+                                mono=args.mono)
 
     print(ds.summary())
     n = len(ds.frame_t)

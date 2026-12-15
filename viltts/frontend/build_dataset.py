@@ -32,7 +32,7 @@ def _interp(x_fine, t_fine, t_out):
 
 
 def build_frontend_dataset(cfg: Config, out_path: str, mask_mode="seg",
-                           max_frames=None, progress_every=50):
+                           max_frames=None, progress_every=50, mono=False):
     K = camera_intrinsics(cfg)
     extL, extR = stereo_extrinsics(cfg)
     samp = TrajectorySampler(cfg)
@@ -61,7 +61,7 @@ def build_frontend_dataset(cfg: Config, out_path: str, mask_mode="seg",
     # boat scene is tracked from >20 m: stereo disparity is ~2-3 px there, so
     # the default 4 px disparity gate (tuned for 3-18 m) would reject everything
     min_disp = 1.0 if scene_type == "boat" else 4.0
-    tracker = FeatureTracker(W=cfg.cam.width, H=cfg.cam.height, min_disp=min_disp)
+    tracker = FeatureTracker(W=cfg.cam.width, H=cfg.cam.height, min_disp=min_disp, mono=mono)
 
     # raw per-frame records: list of (obs_dict, p_CL, q_CL, maskL, maskR)
     raw = []
@@ -81,7 +81,7 @@ def build_frontend_dataset(cfg: Config, out_path: str, mask_mode="seg",
             iou_L.append(_iou(maskL, gtL))
             iou_R.append(_iou(maskR, gtR))
         grayL = cv2.cvtColor(rgbL, cv2.COLOR_RGB2GRAY)
-        grayR = cv2.cvtColor(rgbR, cv2.COLOR_RGB2GRAY)
+        grayR = None if mono else cv2.cvtColor(rgbR, cv2.COLOR_RGB2GRAY)
         obs = tracker.step(grayL, grayR, maskL)
         raw.append((obs, p_CL, q_CL))
         if (k + 1) % progress_every == 0:
@@ -170,13 +170,15 @@ def build_frontend_dataset(cfg: Config, out_path: str, mask_mode="seg",
                         next_tgt_id += 1
                 obs_t_f.append(k); obs_t_c.append(0); obs_t_i.append(remap)
                 obs_t_uv.append([o["L"][0], o["L"][1]])
-                obs_t_f.append(k); obs_t_c.append(1); obs_t_i.append(remap)
-                obs_t_uv.append([o["R"][0], o["R"][1]])
+                if not mono:
+                    obs_t_f.append(k); obs_t_c.append(1); obs_t_i.append(remap)
+                    obs_t_uv.append([o["R"][0], o["R"][1]])
             else:
                 obs_s_f.append(k); obs_s_c.append(0); obs_s_i.append(tid)
                 obs_s_uv.append([o["L"][0], o["L"][1]])
-                obs_s_f.append(k); obs_s_c.append(1); obs_s_i.append(tid)
-                obs_s_uv.append([o["R"][0], o["R"][1]])
+                if not mono:
+                    obs_s_f.append(k); obs_s_c.append(1); obs_s_i.append(tid)
+                    obs_s_uv.append([o["R"][0], o["R"][1]])
 
     # ---- ground truth re-anchored to the (segmented) representative point ----
     R_box_f = np.array([quat_2_Rot(q).T for q in q_TG_f])  # maps T -> G
@@ -202,7 +204,8 @@ def build_frontend_dataset(cfg: Config, out_path: str, mask_mode="seg",
             "cam_rate": float(cfg.cam.rate),
             "mask_mode": mask_mode,
             "scene": scene_type,
-            "target_init": "multiview" if scene_type == "boat" else "stereo",
+            "mono": bool(mono),
+            "target_init": "multiview" if (scene_type == "boat" or mono) else "stereo",
             "rep_seg_len": int(seg_len),
             "tracker_stats": {k: int(v) for k, v in tracker.stats.items()},
         },

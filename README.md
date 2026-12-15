@@ -142,3 +142,20 @@ and frontend [`viltts_follow8_Fseg.mp4`](results/video/viltts_follow8_Fseg.mp4):
 ![follow8 simulation](results/video/viltts_follow8_sim.gif)
 
 ![follow8 frontend](results/video/viltts_follow8_Fseg.gif)
+
+## Monocular mode
+
+The estimator is an MSCKF and works monocularly as well: `tools/make_mono_dataset.py`
+drops all right-camera observations (target features then use the multi-view
+initialisation), and the frontend has a mono tracker (`run_frontend.py --mono`,
+`FeatureTracker(mono=True)`: left camera only, no stereo KLT / disparity gating,
+multi-frame rep re-anchoring). 10-seed Monte-Carlo on the land scene:
+
+| variant | rel pos RMSE | target pos | robot pos | target orient | robot orient |
+|---|---|---|---|---|---|
+| Stereo S | 0.115 ± 0.038 m | 0.118 ± 0.038 m | 0.212 ± 0.065 m | 3.8 ± 2.0° | 1.1 ± 0.4° |
+| Mono S | 0.362 ± 0.107 m | 0.446 ± 0.152 m | 0.386 ± 0.073 m | 4.0 ± 2.0° | 1.5 ± 0.5° |
+| Stereo F-seg | 0.654 ± 0.028 m | 0.664 ± 0.022 m | 0.646 ± 0.136 m | 71.0 ± 4.5° | 2.7 ± 0.6° |
+| Mono F-seg | 5.122 ± 1.177 m | 2.209 ± 0.301 m | 0.553 ± 0.134 m | 60.2 ± 17.6° | 1.6 ± 0.4° |
+
+![stereo vs mono](results/figures/mono_compare.png)

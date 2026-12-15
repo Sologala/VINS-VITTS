@@ -46,6 +46,9 @@ class VILTT:
         # "multiview" (multi-frame DLT over the clone window, motion-compensated
         # with Model 2 — needed at long range where disparity is ~1-3 px)
         self.target_init = target_init or ds.meta.get("target_init", "stereo")
+        # monocular dataset (left camera only): rep re-anchoring triangulates
+        # the accumulated observations across frames instead of a stereo pair
+        self.mono = bool(ds.meta.get("mono", False))
 
     # ---- noise synthesis ----
     def _noisy_sensors(self):
@@ -195,6 +198,7 @@ class VILTT:
         tracks = {}  # feat_id -> list of (clone_idx, cam_idx, uv)
         feat_to_idx = {}  # dataset feat id -> state feature index
         rep_rej = 0  # consecutive rejected rep updates
+        rep_hist = []  # rep obs accumulated during the rejection streak
         tf_pending = {}  # target feat_id -> obs accumulated for multi-view init
         tf_last_seen = {}  # target feat_id -> last frame index seen
 
@@ -226,6 +230,7 @@ class VILTT:
                     tracks[feat] = new_track
                     if not tracks[feat]:
                         del tracks[feat]
+                rep_hist = [(ci - 1, cam, uv) for (ci, cam, uv) in rep_hist if ci > 0]
                 for feat in list(tf_pending.keys()):
                     new_pend = [(ci - 1, cam, uv) for (ci, cam, uv) in tf_pending[feat] if ci > 0]
                     if new_pend:
@@ -328,25 +333,47 @@ class VILTT:
                     gated = iterative_gate(r, H, s.P, R, min(self.gate_p, 0.90))
                     if gated is not None:
                         rep_rej = 0
+                        rep_hist = []
                         ekf_update(s, *gated)
+                    elif self.mono:
+                        _, _, ok_hard = mahalanobis_gate(r, H, s.P, R, 0.999)
+                        if not ok_hard:
+                            rep_rej += 1
+                            rep_hist.extend(rep_obs)
+                        else:
+                            rep_rej = 0
+                            rep_hist = []
                     elif len(rep_obs) >= 2:
                         _, _, ok_hard = mahalanobis_gate(r, H, s.P, R, 0.999)
                         if not ok_hard:
                             rep_rej += 1
                     else:
                         rep_rej = 0
-                    if rep_rej >= 3 and len(rep_obs) >= 2:
+                    if rep_rej >= 3 and (len(rep_obs) >= 2 or self.mono):
+                        X_G = None
                         obs_lr = rep_obs[:2]
-                        if obs_lr[0][1] != obs_lr[1][1]:
+                        if len(obs_lr) == 2 and obs_lr[0][1] != obs_lr[1][1]:
                             uvL = obs_lr[0][2] if obs_lr[0][1] == 0 else obs_lr[1][2]
                             uvR = obs_lr[1][2] if obs_lr[1][1] == 1 else obs_lr[0][2]
                             X_G = self._stereo_triangulate(s.p_I, s.q_IG, uvL, uvR)
+                        elif self.mono and len(rep_hist) >= 8:
+                            # monocular: needs a multi-frame baseline (>3 frames
+                            # gives ill-conditioned DLT); a rep switch moves the
+                            # anchor only by the object size (<= ~2 m), so a
+                            # triangulated jump beyond 3 m is rejected
+                            pf_t, ok = self._triangulate_target_feature(s, rep_hist)
+                            if ok:
+                                X_G = s.p_T + quat_2_Rot(s.q_TG).T @ pf_t
+                                if np.linalg.norm(X_G - s.p_T) > 3.0:
+                                    X_G = None
+                        if X_G is not None:
                             s.p_T = X_G
                             ti = s.target_idx()
                             s.P[ti.start + 6:ti.start + 9, :] = 0.0
                             s.P[:, ti.start + 6:ti.start + 9] = 0.0
                             s.P[ti.start + 6:ti.start + 9, ti.start + 6:ti.start + 9] = (0.5 ** 2) * np.eye(3)
                             rep_rej = 0
+                            rep_hist = []
 
                 # target feature updates (per-feature, gated; the frontend's
                 # small-box features are noisier, so the gate and R are looser)

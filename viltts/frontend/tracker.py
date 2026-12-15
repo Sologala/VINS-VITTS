@@ -22,8 +22,11 @@ LK_PARAMS = dict(winSize=(11, 11), maxLevel=3,
 class FeatureTracker:
     def __init__(self, W=640, H=480, max_features=200, grid=(10, 8),
                  fast_threshold=20, klt_err=40.0, ransac_err=1.5, ransac_conf=0.999,
-                 fb_err=1.5, min_disp=4.0, max_disp=20.0):
+                 fb_err=1.5, min_disp=4.0, max_disp=20.0, mono=False):
         self.W, self.H = W, H
+        # mono=True: single left camera only (no KLT right/stereo matching and
+        # no disparity gating; features are accepted by bounds + temporal FB)
+        self.mono = mono
         self.max_features = max_features
         self.grid = grid
         self.fast = cv2.FastFeatureDetector_create(threshold=fast_threshold,
@@ -104,6 +107,16 @@ class FeatureTracker:
         ptsL = self._detect(grayL, set())
         if len(ptsL) == 0:
             return
+        if self.mono:
+            for i in range(len(ptsL)):
+                p = ptsL[i][0]
+                if not self._in_bounds(p):
+                    continue
+                x, y = p
+                cls = 1 if maskL[int(round(y)), int(round(x))] else 0
+                self.active[self.next_id] = {"L": p.copy(), "R": p.copy(), "cls": cls}
+                self.next_id += 1
+            return
         ptsR, st, err = self._klt(grayL, grayR, ptsL)
         fb = self._fb_err(grayL, grayR, ptsL, ptsR)
         for i in range(len(ptsL)):
@@ -124,30 +137,39 @@ class FeatureTracker:
             self._init_frame(grayL, grayR, maskL)
             return
         ptsL = np.array([self.active[i]["L"] for i in ids], np.float32).reshape(-1, 1, 2)
-        ptsR = np.array([self.active[i]["R"] for i in ids], np.float32).reshape(-1, 1, 2)
         prev_pos = {i: self.active[i]["L"].copy() for i in ids}
-
         newL, stL, errL = self._klt(self.prev_grayL, grayL, ptsL)   # left-left
-        newR, stR, errR = self._klt(self.prev_grayR, grayR, ptsR)   # right-right
-        newR2, stLR, errLR = self._klt(grayL, grayR, newL)          # left-right stereo
-
-        # forward-backward consistency (kills periodic-texture mismatches)
         fbL = self._fb_err(self.prev_grayL, grayL, ptsL, newL)
-        fbR = self._fb_err(self.prev_grayR, grayR, ptsR, newR)
-        fbLR = self._fb_err(grayL, grayR, newL, newR2)
 
-        survivors = []
-        for j, i in enumerate(ids):
-            if (stL[j] and stR[j] and stLR[j]
-                    and errL[j] < self.klt_err and errR[j] < self.klt_err and errLR[j] < self.klt_err
-                    and fbL[j] < self.fb_err and fbR[j] < self.fb_err and fbLR[j] < self.fb_err
-                    and self._in_bounds(newL[j][0]) and self._in_bounds(newR2[j][0])):
-                self.active[i]["L"] = newL[j][0].copy()
-                self.active[i]["R"] = newR2[j][0].copy()
-                survivors.append(i)
-            else:
-                del self.active[i]
-        self.stats["n_killed_klt"] += n - len(survivors)
+        if self.mono:
+            survivors = []
+            for j, i in enumerate(ids):
+                if (stL[j] and errL[j] < self.klt_err and fbL[j] < self.fb_err
+                        and self._in_bounds(newL[j][0])):
+                    self.active[i]["L"] = newL[j][0].copy()
+                    self.active[i]["R"] = newL[j][0].copy()
+                    survivors.append(i)
+                else:
+                    del self.active[i]
+            self.stats["n_killed_klt"] += n - len(survivors)
+        else:
+            ptsR = np.array([self.active[i]["R"] for i in ids], np.float32).reshape(-1, 1, 2)
+            newR, stR, errR = self._klt(self.prev_grayR, grayR, ptsR)   # right-right
+            newR2, stLR, errLR = self._klt(grayL, grayR, newL)          # left-right stereo
+            fbR = self._fb_err(self.prev_grayR, grayR, ptsR, newR)
+            fbLR = self._fb_err(grayL, grayR, newL, newR2)
+            survivors = []
+            for j, i in enumerate(ids):
+                if (stL[j] and stR[j] and stLR[j]
+                        and errL[j] < self.klt_err and errR[j] < self.klt_err and errLR[j] < self.klt_err
+                        and fbL[j] < self.fb_err and fbR[j] < self.fb_err and fbLR[j] < self.fb_err
+                        and self._in_bounds(newL[j][0]) and self._in_bounds(newR2[j][0])):
+                    self.active[i]["L"] = newL[j][0].copy()
+                    self.active[i]["R"] = newR2[j][0].copy()
+                    survivors.append(i)
+                else:
+                    del self.active[i]
+            self.stats["n_killed_klt"] += n - len(survivors)
 
         # ---- 8-point RANSAC on static features (temporal left-left) ----
         static_ids = [i for i in survivors if i in self.active and self.active[i]["cls"] == 0]
@@ -169,7 +191,16 @@ class FeatureTracker:
         # ---- new features in free grid cells ----
         occupied = {self._cell_of(a["L"][0], a["L"][1]) for a in self.active.values()}
         new_pts = self._detect(grayL, occupied)
-        if len(new_pts):
+        if len(new_pts) and self.mono:
+            for i in range(len(new_pts)):
+                p = new_pts[i][0]
+                if not self._in_bounds(p):
+                    continue
+                x, y = p
+                cls = 1 if maskL[int(round(y)), int(round(x))] else 0
+                self.active[self.next_id] = {"L": p.copy(), "R": p.copy(), "cls": cls}
+                self.next_id += 1
+        elif len(new_pts):
             newR, st, err = self._klt(grayL, grayR, new_pts)
             fb = self._fb_err(grayL, grayR, new_pts, newR)
             for i in range(len(new_pts)):
