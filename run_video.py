@@ -116,7 +116,7 @@ def build_xml(ds):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="data/viltts.npz")
+    ap.add_argument("--data", default="data/viltts_S.npz")
     ap.add_argument("--est", default="results/est_seed0.npz")
     ap.add_argument("--out", default="results/video/viltts_sim.mp4")
     ap.add_argument("--fps", type=int, default=10)

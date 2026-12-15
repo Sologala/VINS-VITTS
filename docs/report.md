@@ -304,6 +304,19 @@ rembg 与 MuJoCo 真值 mask 的 IoU 呈双峰分布：约一半帧 IoU > 0.6（
 
 ![rembg IoU](../results/figures/rembg_iou.png)
 
+### 前端渲染视频
+
+两段 30 s / 10 fps 视频逐帧重渲染双目画面并叠加前端输出
+（白=静态特征、绿=目标特征、黄=代表点、青=mask 轮廓；左下俯视轨迹 GT vs 估计、
+右下误差曲线；F-rembg 版左上角叠加每帧 mask IoU）：
+
+* [`results/video/viltts_frontend_Fseg.mp4`](../results/video/viltts_frontend_Fseg.mp4) — F-seg（MuJoCo 分割 mask）
+* [`results/video/viltts_frontend_Frembg.mp4`](../results/video/viltts_frontend_Frembg.mp4) — F-rembg（rembg/u2net mask）
+
+视频中可直接观察到：F-rembg 在目标盒转面/出画时 mask 轮廓漂移甚至完全失效
+（IoU 掉到 ~0，对应 ~28% 失效帧），此时代表点重选与逐观测门控生效，
+跟踪仍维持但朝向误差逐步累积。
+
 * **F-seg vs S**：位置 RMSE 高约 3-5 倍（前端特征噪声 ~2 px、重尾 + 目标特征
   跟踪损失），符合"前端噪声 >1 px、RMSE 略高"的预期量级。
 * **F-rembg vs F-seg**：位置误差与 F-seg 相当或略优（rel 0.678 vs 0.759 m、
@@ -361,6 +374,8 @@ python run_ablation.py --data data/viltts_S.npz --seed 0 --out results/ablation_
 python run_viz.py --data data/viltts_S.npz
 python run_frontend_viz.py
 MUJOCO_GL=egl python run_video.py --data data/viltts_S.npz
+MUJOCO_GL=egl python run_frontend_video.py --data data/viltts_Fseg.npz --mask seg --out results/video/viltts_frontend_Fseg.mp4
+MUJOCO_GL=egl python run_frontend_video.py --data data/viltts_Frembg.npz --mask rembg --out results/video/viltts_frontend_Frembg.mp4
 ```
 
 （以上步骤的完整脚本见 `run_all.sh`；CPU 限速运行：`OMP_NUM_THREADS=1 nice -n 10 taskset -c 0,1 ./run_all.sh`。）

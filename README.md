@@ -73,6 +73,12 @@ most frames >0.6, ~28% of frames near-total failure):
 
 ![rembg IoU](results/figures/rembg_iou.png)
 
+**Frontend videos** (stereo renders with tracked FAST/KLT features, mask
+boundary and representative point, plus trajectory/error panels; 30 s, 10 fps):
+
+- [`results/video/viltts_frontend_Fseg.mp4`](results/video/viltts_frontend_Fseg.mp4) — MuJoCo segmentation mask
+- [`results/video/viltts_frontend_Frembg.mp4`](results/video/viltts_frontend_Frembg.mp4) — rembg/u2net mask (with per-frame IoU)
+
 The gap between S and F-seg isolates the feature-noise cost of a real frontend;
 the gap between F-seg and F-rembg isolates the segmentation-error cost
 (mostly target orientation, 52.7° vs 24.1°).

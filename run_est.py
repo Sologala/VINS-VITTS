@@ -101,6 +101,8 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--qvel", type=float, default=None)
     ap.add_argument("--qomega", type=float, default=None)
+    ap.add_argument("--out", default=None,
+                    help="npz path for error curves (default results/est_seed<seed>.npz)")
     args = ap.parse_args()
 
     ds = Dataset.load(args.data)
@@ -115,7 +117,7 @@ def main():
     print(f"IMU orientation RMSE:     {m['imu_orient_rmse']:.3f} deg (relative)")
 
     np.savez(
-        "results/est_seed%d.npz" % args.seed,
+        args.out or "results/est_seed%d.npz" % args.seed,
         t=rec["t"], est_pI=rec["imu_p"], est_pT=rec["tgt_p"],
         est_qI=rec["imu_q"], est_qT=rec["tgt_q"],
         rel_err=m["rel_err"], tgt_pos_err=m["tgt_pos_err"],
