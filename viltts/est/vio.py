@@ -10,7 +10,7 @@ from viltts.est.state import State
 from viltts.est.propagator import Propagator
 from viltts.est.motion_models import Model2
 from viltts.est import updater_static, updater_target
-from viltts.est.ekf import ekf_update, iterative_gate
+from viltts.est.ekf import ekf_update, iterative_gate, mahalanobis_gate
 
 
 class VILTT:
@@ -237,7 +237,12 @@ class VILTT:
                                 feat_to_idx[feat] = len(s.target_feats) - 1
 
                 # rep point update (gated; re-anchor after 3 consecutive
-                # rejections — absorbs rep switches / KLT losses)
+                # HARD rejections — absorbs rep switches / KLT losses).
+                # Marginal rejections (the 0.90 gate rejects ~10% of frames on
+                # pure pixel noise) must not count towards re-anchoring:
+                # otherwise 3 noise draws in a row (~0.1%/frame) trigger a
+                # spurious reset of p_T to a noisy single-pair stereo
+                # triangulation (depth std ~2.8 m at 10 m, 0.1 m baseline).
                 res = updater_target.rep_point_residual(s, rep_obs, self.K, self.extL, self.extR)
                 if res is not None:
                     r, H = res
@@ -247,7 +252,9 @@ class VILTT:
                         rep_rej = 0
                         ekf_update(s, *gated)
                     elif len(rep_obs) >= 2:
-                        rep_rej += 1
+                        _, _, ok_hard = mahalanobis_gate(r, H, s.P, R, 0.999)
+                        if not ok_hard:
+                            rep_rej += 1
                     else:
                         rep_rej = 0
                     if rep_rej >= 3 and len(rep_obs) >= 2:

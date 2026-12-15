@@ -59,6 +59,25 @@ def main():
     renderer = mujoco.Renderer(m, 480, 640)
     cid = m.body("cambody").mocapid[0]
 
+    # ---- orientation convention check (standard CV camera: x right, y down) ----
+    # A look-at camera from (0,0,5) to the origin: world +z ("up") must map to
+    # decreasing v (top of image), and a point offset along camera +x must map
+    # to larger u. Regression guard against a 180-deg image-plane rotation.
+    p_test = np.array([4.0, 3.0, 5.0])
+    q_test = _look_at_quat(p_test, np.zeros(3))
+    R_test = quat_2_Rot(q_test)
+    assert np.allclose(R_test @ R_test.T, np.eye(3), atol=1e-9)
+    assert abs(np.linalg.det(R_test) - 1.0) < 1e-9
+    assert R_test[1, 2] < -0.5, "camera +y must point downward in the world"
+    assert np.linalg.norm(R_test[0, 2]) < 1e-9, "camera +x must be horizontal"
+    c = np.zeros(3)
+    u_c, v_c = project(c, q_test, p_test)
+    u_up, v_up = project(c + np.array([0.0, 0.0, 1.0]), q_test, p_test)
+    u_right, _ = project(c + R_test[0], q_test, p_test)
+    assert v_up < v_c, "world-up must map to smaller v (upright image)"
+    assert u_right > u_c, "camera +x must map to larger u (not mirrored)"
+    print("camera convention check: upright, not mirrored -> OK")
+
     rng = np.random.default_rng(0)
     for trial in range(8):
         # camera poses that look roughly at the origin (markers stay in front)

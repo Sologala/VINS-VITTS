@@ -11,8 +11,43 @@ from viltts.est.vio import VILTT
 from viltts.est.motion_models import Model2
 from run_est import compute_metrics
 
+# set before forking the worker pool (shared via fork)
+_DS = None
+
+
+def _run_seed(args):
+    seed, qvel, qomega, want_curves = args
+    ds = _DS
+    t0 = time.time()
+    model = Model2()
+    if qvel is not None:
+        model = Model2(q_vel=qvel, q_omega=qomega or model.Qc[3, 3])
+    est = VILTT(ds, Config(), model=model, seed=seed)
+    rec = est.run()
+    m = compute_metrics(ds, rec)
+    row = {
+        "seed": seed,
+        "rel_rmse": m["rel_rmse"],
+        "tgt_pos_rmse": m["tgt_pos_rmse"],
+        "imu_pos_rmse": m["imu_pos_rmse"],
+        "tgt_orient_rmse": m["tgt_orient_rmse"],
+        "imu_orient_rmse": m["imu_orient_rmse"],
+        "n_target_feats": int(rec["n_target_feats"]),
+        "time_s": time.time() - t0,
+    }
+    curves = None
+    if want_curves:
+        curves = {
+            "rel_err": m["rel_err"], "tgt_pos_err": m["tgt_pos_err"],
+            "imu_pos_err": m["imu_pos_err"],
+            "tgt_orient_curve": m["tgt_orient_curve"],
+            "imu_orient_curve": m["imu_orient_curve"],
+        }
+    return row, curves
+
 
 def main():
+    global _DS
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/viltts_S.npz")
     ap.add_argument("--seeds", type=int, default=10)
@@ -20,45 +55,37 @@ def main():
     ap.add_argument("--qomega", type=float, default=None)
     ap.add_argument("--out", default="results/mc_results.json")
     ap.add_argument("--save-curves", action="store_true")
+    ap.add_argument("--jobs", type=int, default=1,
+                    help="parallel worker processes over seeds (default 1)")
     args = ap.parse_args()
 
     ds = Dataset.load(args.data)
-    cfg_template = Config()
+    _DS = ds
     rows = []
     curves = []
     t_start = time.time()
-    for seed in range(args.seeds):
-        t0 = time.time()
-        model = Model2()
-        if args.qvel is not None:
-            model = Model2(q_vel=args.qvel, q_omega=args.qomega or model.Qc[3, 3])
-        est = VILTT(ds, cfg_template, model=model, seed=seed)
-        rec = est.run()
-        m = compute_metrics(ds, rec)
-        row = {
-            "seed": seed,
-            "rel_rmse": m["rel_rmse"],
-            "tgt_pos_rmse": m["tgt_pos_rmse"],
-            "imu_pos_rmse": m["imu_pos_rmse"],
-            "tgt_orient_rmse": m["tgt_orient_rmse"],
-            "imu_orient_rmse": m["imu_orient_rmse"],
-            "n_target_feats": int(rec["n_target_feats"]),
-            "time_s": time.time() - t0,
-        }
+    tasks = [(seed, args.qvel, args.qomega, args.save_curves) for seed in range(args.seeds)]
+    if args.jobs > 1:
+        import multiprocessing as mp
+        from concurrent.futures import ProcessPoolExecutor
+        ctx = mp.get_context("fork")
+        with ProcessPoolExecutor(max_workers=args.jobs, mp_context=ctx) as ex:
+            results = list(ex.map(_run_seed, tasks))
+    else:
+        results = []
+        for t in tasks:
+            row, c = _run_seed(t)
+            results.append((row, c))
+    for row, c in results:
         rows.append(row)
+        if c is not None:
+            curves.append(c)
         print(
-            f"seed {seed:2d}: rel={row['rel_rmse']:.4f} tgt={row['tgt_pos_rmse']:.4f} "
+            f"seed {row['seed']:2d}: rel={row['rel_rmse']:.4f} tgt={row['tgt_pos_rmse']:.4f} "
             f"imu={row['imu_pos_rmse']:.4f} tgt_deg={row['tgt_orient_rmse']:.2f} "
             f"imu_deg={row['imu_orient_rmse']:.2f} ({row['time_s']:.0f}s)",
             flush=True,
         )
-        if args.save_curves:
-            curves.append({
-                "rel_err": m["rel_err"], "tgt_pos_err": m["tgt_pos_err"],
-                "imu_pos_err": m["imu_pos_err"],
-                "tgt_orient_curve": m["tgt_orient_curve"],
-                "imu_orient_curve": m["imu_orient_curve"],
-            })
 
     def agg(key):
         v = np.array([r[key] for r in rows])

@@ -19,8 +19,9 @@ from viltts.config import Config
 
 
 def _look_at_quat(pos: np.ndarray, target: np.ndarray) -> np.ndarray:
-    """q (world->camera) with camera +z pointing from `pos` toward `target`,
-    camera +x horizontal, camera +y = z x x (down for a level/down look)."""
+    """q (world->camera) in the standard CV camera convention:
+    camera +z points from `pos` toward `target`, +x is to the right
+    (x = z x world_up), +y is down (y = z x x), so image v increases downward."""
     pos = np.asarray(pos, dtype=float)
     target = np.asarray(target, dtype=float)
     zc = target - pos
@@ -29,12 +30,12 @@ def _look_at_quat(pos: np.ndarray, target: np.ndarray) -> np.ndarray:
         return np.array([0.0, 0.0, 0.0, 1.0])
     zc = zc / n
     world_up = np.array([0.0, 0.0, 1.0])
-    xc = np.cross(world_up, zc)
+    xc = np.cross(zc, world_up)  # right
     if np.linalg.norm(xc) < 1e-9:
         # looking straight up/down: fall back to x reference
         xc = np.array([1.0, 0.0, 0.0])
     xc = xc / np.linalg.norm(xc)
-    yc = np.cross(zc, xc)
+    yc = np.cross(zc, xc)  # down
     R_WC = np.stack([xc, yc, zc], axis=0)  # maps world -> camera
     from viltts.lie import Rot_2_quat
 

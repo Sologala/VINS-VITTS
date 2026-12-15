@@ -145,7 +145,7 @@ def main():
     fig = plt.figure(figsize=(12.8, 7.6))
     gs = fig.add_gridspec(2, 2, height_ratios=[1.0, 0.62],
                           hspace=0.22, wspace=0.08,
-                          left=0.04, right=0.98, top=0.95, bottom=0.05)
+                          left=0.04, right=0.98, top=0.90, bottom=0.05)
     axL = fig.add_subplot(gs[0, 0]); axL.axis("off")
     axR = fig.add_subplot(gs[0, 1]); axR.axis("off")
     axT = fig.add_subplot(gs[1, 0])
@@ -175,7 +175,7 @@ def main():
     (cur,) = axE.plot([], [], color="black", lw=1.0)
 
     variant = "F-rembg (rembg/u2net mask)" if args.mask == "rembg" else "F-seg (MuJoCo mask)"
-    fig.suptitle(f"VILTT vision frontend — {variant}, seed 0", fontsize=12, y=0.98)
+    fig.suptitle(f"VILTT vision frontend — {variant}, seed 0", fontsize=13, y=0.985)
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     writer = FFMpegWriter(fps=args.fps, codec="libx264", bitrate=3000)

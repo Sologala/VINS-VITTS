@@ -16,9 +16,9 @@ Full report (Chinese): [`docs/report.md`](docs/report.md).
 
 ## Results at a glance
 
-10-seed Monte-Carlo (mean ± std): relative position RMSE **0.141 ± 0.076 m**,
-target position 0.153 ± 0.066 m, robot position 0.212 ± 0.081 m, target
-orientation 4.30 ± 2.15°, robot orientation 1.25 ± 0.37°.
+10-seed Monte-Carlo (mean ± std): relative position RMSE **0.115 ± 0.038 m**,
+target position 0.118 ± 0.038 m, robot position 0.212 ± 0.065 m, target
+orientation 3.81 ± 2.01°, robot orientation 1.08 ± 0.37°.
 
 **Trajectories (GT vs. estimate, SE(3)-aligned)**
 
@@ -64,12 +64,12 @@ Three variants are compared (10-seed Monte-Carlo):
 
 | variant | rel pos RMSE | target pos | robot pos | target orient | robot orient |
 |---|---|---|---|---|---|
-| S (synthetic) | 0.141 ± 0.076 m | 0.153 ± 0.066 m | 0.212 ± 0.081 m | 4.3 ± 2.2° | 1.3 ± 0.4° |
-| F-seg (MuJoCo mask) | 0.759 ± 0.028 m | 0.527 ± 0.021 m | 1.013 ± 0.166 m | 24.1 ± 1.5° | 4.8 ± 0.6° |
-| F-rembg (u2net mask) | 0.678 ± 0.070 m | 0.678 ± 0.060 m | 0.636 ± 0.150 m | 52.7 ± 20.7° | 3.3 ± 0.7° |
+| S (synthetic) | 0.115 ± 0.038 m | 0.118 ± 0.038 m | 0.212 ± 0.065 m | 3.8 ± 2.0° | 1.1 ± 0.4° |
+| F-seg (MuJoCo mask) | 0.654 ± 0.028 m | 0.664 ± 0.022 m | 0.646 ± 0.136 m | 71.0 ± 4.5° | 2.7 ± 0.6° |
+| F-rembg (u2net mask) | 0.747 ± 0.063 m | 0.801 ± 0.028 m | 0.868 ± 0.114 m | 38.4 ± 10.1° | 4.4 ± 0.4° |
 
 **rembg mask quality** (IoU vs. MuJoCo ground-truth segmentation; bimodal —
-most frames >0.6, ~28% of frames near-total failure):
+~58% of frames >0.6, ~20% of frames near-total failure):
 
 ![rembg IoU](results/figures/rembg_iou.png)
 
@@ -81,4 +81,5 @@ boundary and representative point, plus trajectory/error panels; 30 s, 10 fps):
 
 The gap between S and F-seg isolates the feature-noise cost of a real frontend;
 the gap between F-seg and F-rembg isolates the segmentation-error cost
-(mostly target orientation, 52.7° vs 24.1°).
+(mostly target orientation, 38.4° vs 71.0° in the opposite direction — the
+larger dilated rembg mask keeps more target features, 29.7 vs 25.9 per frame).
